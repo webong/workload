@@ -1,0 +1,3045 @@
+{
+ "contract": "workload.oci/v1 + cto sandbox v1",
+ "about": "From an engine observation, a launch, an optional created container and a consumer policy to a sandbox report. error is a sandbox code, unavailable, or empty. A request never makes a class enforced.",
+ "cases": [
+  {
+   "name": "an isolated launch the engine enforces is sandboxed",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": true
+  },
+  {
+   "name": "the created container confirms the launch",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "container": {
+    "id": "c1",
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "state": {
+     "status": "running",
+     "running": true
+    }
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": true
+  },
+  {
+   "name": "a limit the created container does not show is not enforced",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "container": {
+    "id": "c1",
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "resources": {
+     "pids": 64
+    },
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "state": {
+     "status": "running",
+     "running": true
+    }
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unsupported",
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "a bind mount the container made writable is not enforced",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "container": {
+    "id": "c1",
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": false
+     }
+    ],
+    "state": {
+     "status": "running",
+     "running": true
+    }
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unsupported",
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "a container left on a network is not network.none",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "container": {
+    "id": "c1",
+    "name": "eval",
+    "image": "app:1",
+    "network": "bridge",
+    "readOnlyRootFS": true,
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "state": {
+     "status": "running",
+     "running": true
+    }
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "acceptUnenforced": [
+    "network.none"
+   ],
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ],
+    "unenforced": [
+     "network.none"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "a container cannot deny child processes, so it fails closed",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unsupported",
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "refused": [
+     {
+      "class": "process"
+     }
+    ],
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "child processes accepted unenforced are reported unenforced",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "acceptUnenforced": [
+    "process"
+   ],
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "refused": [
+     {
+      "class": "process"
+     }
+    ],
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ],
+    "unenforced": [
+     "process"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "children need no-new-privileges declared by the engine",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unsupported",
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "write access beyond the grant leaves the filesystem unenforced",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": false
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unsupported",
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "refused": [
+     {
+      "class": "filesystem",
+      "path": "/srv/input",
+      "access": [
+       "write"
+      ]
+     }
+    ],
+    "enforced": [
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "a networked launch under a no-network policy is refused and unenforced",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unsupported",
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "refused": [
+     {
+      "class": "network"
+     }
+    ],
+    "enforced": [
+     "filesystem",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "an open network is enforced but never sandboxed",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "open"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "open"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.open",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "a limit the engine cannot enforce is not claimed because it was requested",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": false,
+      "reason": "permission"
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unsupported",
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "the boundary is the engine's, so a kernel-only consumer denies a container engine",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "accepted": [
+    "kernel"
+   ],
+   "error": "denied",
+   "sandboxed": false
+  },
+  {
+   "name": "a userspace kernel runtime reports kernel",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "kernel",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "accepted": [
+    "kernel"
+   ],
+   "report": {
+    "boundary": "kernel",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": true
+  },
+  {
+   "name": "an engine without a boundary is invalid, whatever the launch asks",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "invalid",
+   "sandboxed": false
+  },
+  {
+   "name": "an engine that claims a process boundary is invalid for containers",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "process",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "invalid",
+   "sandboxed": false
+  },
+  {
+   "name": "an unavailable engine has no report",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": false,
+    "engine": "docker",
+    "capabilities": [],
+    "error": "Cannot connect",
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unavailable",
+   "sandboxed": false
+  },
+  {
+   "name": "a named volume is a workspace lifecycle",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     },
+     {
+      "type": "volume",
+      "source": "cache",
+      "target": "/cache"
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    },
+    "lifecycle": {
+     "mode": "workspace",
+     "name": "cache"
+    }
+   },
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "workspace",
+      "name": "cache"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.workspace"
+    ]
+   },
+   "sandboxed": true
+  },
+  {
+   "name": "a named volume under a fresh policy is refused",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     },
+     {
+      "type": "volume",
+      "source": "cache",
+      "target": "/cache"
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ]
+    }
+   },
+   "error": "unsupported",
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "refused": [
+     {
+      "class": "lifecycle"
+     }
+    ],
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids"
+    ]
+   },
+   "sandboxed": false
+  },
+  {
+   "name": "a secret reference the policy supplies is granted without a value",
+   "observation": {
+    "version": "workload.oci/v1",
+    "available": true,
+    "engine": "docker",
+    "boundary": "container",
+    "capabilities": [
+     "container.lifecycle",
+     "network.none",
+     "process.no-new-privileges",
+     "resources.memory",
+     "resources.pids",
+     "mount.bind",
+     "rootfs.readonly"
+    ],
+    "enforcement": {
+     "filesystem": {
+      "enforced": true
+     },
+     "environment": {
+      "enforced": true
+     },
+     "devices": {
+      "enforced": true
+     },
+     "network.none": {
+      "enforced": true
+     },
+     "network.open": {
+      "enforced": true
+     },
+     "network.ports": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "network.proxy": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "process": {
+      "enforced": false,
+      "reason": "unsupported"
+     },
+     "resources.memoryBytes": {
+      "enforced": true
+     },
+     "resources.milliCpu": {
+      "enforced": true
+     },
+     "resources.pids": {
+      "enforced": true
+     },
+     "lifecycle.fresh": {
+      "enforced": true
+     },
+     "lifecycle.workspace": {
+      "enforced": true
+     }
+    },
+    "observedAt": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "name": "eval",
+    "image": "app:1",
+    "network": "none",
+    "readOnlyRootFS": true,
+    "mounts": [
+     {
+      "type": "bind",
+      "source": "/srv/input",
+      "target": "/input",
+      "readOnly": true
+     }
+    ],
+    "resources": {
+     "memoryBytes": 134217728,
+     "pids": 64
+    },
+    "environment": [
+     {
+      "name": "MODE",
+      "value": "eval"
+     }
+    ],
+    "secrets": [
+     {
+      "name": "TOKEN",
+      "ref": "vault:eval"
+     }
+    ]
+   },
+   "policy": {
+    "filesystem": [
+     {
+      "path": "/srv",
+      "access": [
+       "read"
+      ]
+     }
+    ],
+    "network": {
+     "mode": "none"
+    },
+    "process": {
+     "children": true
+    },
+    "resources": {
+     "memoryBytes": 268435456,
+     "pids": 128
+    },
+    "environment": {
+     "entries": [
+      "MODE=eval"
+     ],
+     "secrets": [
+      {
+       "name": "TOKEN",
+       "ref": "vault:eval"
+      }
+     ]
+    }
+   },
+   "report": {
+    "boundary": "container",
+    "driver": "docker",
+    "grant": {
+     "filesystem": [
+      {
+       "path": "/srv/input",
+       "access": [
+        "read"
+       ]
+      }
+     ],
+     "network": {
+      "mode": "none"
+     },
+     "process": {
+      "children": true
+     },
+     "resources": {
+      "memoryBytes": 134217728,
+      "pids": 64
+     },
+     "environment": {
+      "entries": [
+       "MODE=eval"
+      ],
+      "secrets": [
+       {
+        "name": "TOKEN",
+        "ref": "vault:eval"
+       }
+      ]
+     },
+     "lifecycle": {
+      "mode": "fresh"
+     }
+    },
+    "enforced": [
+     "filesystem",
+     "network.none",
+     "process",
+     "devices",
+     "environment",
+     "resources.memoryBytes",
+     "resources.pids",
+     "lifecycle.fresh"
+    ]
+   },
+   "sandboxed": true
+  }
+ ]
+}
