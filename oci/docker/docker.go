@@ -7,7 +7,6 @@ package docker
 import (
 	"bytes"
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,12 +21,8 @@ import (
 	"time"
 
 	"github.com/webong/workload/oci"
+	"github.com/webong/workload/oci/internal/cli"
 )
-
-// SecretResolver returns the value of a secret reference. It is called only during Create,
-// and the value reaches the container through the CLI process environment, never through
-// its arguments.
-type SecretResolver func(ctx context.Context, ref string) (string, error)
 
 // Config configures the engine.
 type Config struct {
@@ -120,12 +115,9 @@ func (e *Engine) run(ctx context.Context, op oci.Operation, c Command) (Result, 
 }
 
 func classify(op oci.Operation, res Result) *oci.Error {
-	text := strings.TrimSpace(string(res.Stderr))
-	if text == "" {
-		text = strings.TrimSpace(string(res.Stdout))
-	}
+	text := cli.ErrorText(res)
 	lower := strings.ToLower(text)
-	msg := firstLine(text)
+	msg := cli.FirstLine(text)
 	code := oci.CodeFailed
 	switch {
 	case strings.Contains(lower, "cannot connect to the docker daemon"), strings.Contains(lower, "error during connect"),
@@ -145,16 +137,6 @@ func classify(op oci.Operation, res Result) *oci.Error {
 		code = oci.CodeUnavailable
 	}
 	return &oci.Error{Code: code, Op: op, Msg: msg}
-}
-
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	if len(s) > 300 {
-		s = s[:300]
-	}
-	return s
 }
 
 // ---- observe ----
@@ -196,7 +178,7 @@ func (e *Engine) Observe(ctx context.Context, r oci.ObserveRequest) (oci.Observa
 		return obs, nil
 	}
 	var v versionInfo
-	if json.Unmarshal(lastJSON(out.Stdout), &v) != nil || v.Server.Version == "" {
+	if json.Unmarshal(cli.LastLine(out.Stdout), &v) != nil || v.Server.Version == "" {
 		obs.Error = "docker server version is unavailable"
 		return obs, nil
 	}
@@ -209,7 +191,7 @@ func (e *Engine) Observe(ctx context.Context, r oci.ObserveRequest) (oci.Observa
 		return obs, nil
 	}
 	var info systemInfo
-	if err := json.Unmarshal(lastJSON(out.Stdout), &info); err != nil {
+	if err := json.Unmarshal(cli.LastLine(out.Stdout), &info); err != nil {
 		obs.Error = "docker info was invalid"
 		return obs, nil
 	}
@@ -219,8 +201,8 @@ func (e *Engine) Observe(ctx context.Context, r oci.ObserveRequest) (oci.Observa
 func describe(obs oci.Observation, v versionInfo, info systemInfo) oci.Observation {
 	obs.Available = true
 	obs.EngineVersion = v.Server.Version
-	obs.OS = strings.ToLower(firstNonEmpty(info.OSType, v.Server.Os))
-	obs.Arch = normalizeArch(firstNonEmpty(info.Architecture, v.Server.Arch))
+	obs.OS = strings.ToLower(cli.FirstNonEmpty(info.OSType, v.Server.Os))
+	obs.Arch = cli.NormalizeArch(cli.FirstNonEmpty(info.Architecture, v.Server.Arch))
 	for _, opt := range info.SecurityOptions {
 		if strings.Contains(opt, "rootless") {
 			obs.Rootless = true
@@ -272,31 +254,6 @@ func describe(obs oci.Observation, v versionInfo, info systemInfo) oci.Observati
 	return obs
 }
 
-func normalizeArch(a string) string {
-	switch strings.ToLower(strings.TrimSpace(a)) {
-	case "x86_64", "x86-64", "amd64":
-		return "amd64"
-	case "aarch64", "arm64":
-		return "arm64"
-	}
-	return strings.ToLower(strings.TrimSpace(a))
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-// lastJSON returns the last non-empty line, so warnings printed before the JSON are ignored.
-func lastJSON(b []byte) []byte {
-	lines := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
-	return bytes.TrimSpace(lines[len(lines)-1])
-}
-
 // ---- images ----
 
 func (e *Engine) imageID(ctx context.Context, op oci.Operation, ref string) (string, error) {
@@ -304,7 +261,7 @@ func (e *Engine) imageID(ctx context.Context, op oci.Operation, ref string) (str
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(lastJSON(out.Stdout))), nil
+	return strings.TrimSpace(string(cli.LastLine(out.Stdout))), nil
 }
 
 // Pull implements oci.Engine.
@@ -341,10 +298,10 @@ func (e *Engine) Build(ctx context.Context, r oci.BuildRequest) (oci.BuildResult
 	if r.Platform != "" {
 		args = append(args, "--platform", r.Platform)
 	}
-	for _, k := range sortedKeys(r.Args) {
+	for _, k := range cli.SortedKeys(r.Args) {
 		args = append(args, "--build-arg", k+"="+r.Args[k])
 	}
-	for _, k := range sortedKeys(r.Labels) {
+	for _, k := range cli.SortedKeys(r.Labels) {
 		args = append(args, "--label", k+"="+r.Labels[k])
 	}
 	if _, err := e.run(ctx, oci.OpBuild, Command{Args: append(args, "--", r.Context)}); err != nil {
@@ -366,7 +323,7 @@ func CreateArgs(s oci.ContainerSpec) []string {
 	if s.Platform != "" {
 		args = append(args, "--platform", s.Platform)
 	}
-	for _, k := range sortedKeys(s.Labels) {
+	for _, k := range cli.SortedKeys(s.Labels) {
 		args = append(args, "--label", k+"="+s.Labels[k])
 	}
 	for _, v := range s.Environment {
@@ -401,12 +358,12 @@ func CreateArgs(s oci.ContainerSpec) []string {
 		if m.ReadOnly {
 			fields = append(fields, "readonly")
 		}
-		args = append(args, "--mount", csvLine(fields))
+		args = append(args, "--mount", cli.CSVLine(fields))
 	}
 	for _, d := range s.Devices {
 		value := d.Source
 		if d.Target != "" || d.Permissions != "" {
-			value += ":" + firstNonEmpty(d.Target, d.Source)
+			value += ":" + cli.FirstNonEmpty(d.Target, d.Source)
 		}
 		if d.Permissions != "" {
 			value += ":" + d.Permissions
@@ -443,14 +400,6 @@ func CreateArgs(s oci.ContainerSpec) []string {
 	return append(args, rest...)
 }
 
-func csvLine(fields []string) string {
-	var b strings.Builder
-	w := csv.NewWriter(&b)
-	_ = w.Write(fields)
-	w.Flush()
-	return strings.TrimRight(b.String(), "\n")
-}
-
 // Create implements oci.Engine. The image is pulled if it is missing.
 func (e *Engine) Create(ctx context.Context, r oci.CreateRequest) (oci.CreateResult, error) {
 	if err := r.Validate(); err != nil {
@@ -463,25 +412,15 @@ func (e *Engine) Create(ctx context.Context, r oci.CreateRequest) (oci.CreateRes
 	if err := oci.CheckSupported(obs, r.Spec); err != nil {
 		return oci.CreateResult{}, err
 	}
-	var env []string
-	for _, s := range r.Spec.Secrets {
-		if e.cfg.Secrets == nil {
-			return oci.CreateResult{}, oci.Unsupported(oci.OpCreate, "no secret resolver is configured")
-		}
-		value, err := e.cfg.Secrets(ctx, s.Ref)
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return oci.CreateResult{}, oci.Canceled(oci.OpCreate, ctxErr)
-			}
-			return oci.CreateResult{}, &oci.Error{Code: oci.CodeFailed, Op: oci.OpCreate, Field: "secrets", Msg: "secret reference could not be resolved"}
-		}
-		env = append(env, s.Name+"="+value)
+	env, err := cli.SecretEnv(ctx, e.cfg.Secrets, r.Spec.Secrets)
+	if err != nil {
+		return oci.CreateResult{}, err
 	}
 	out, err := e.run(ctx, oci.OpCreate, Command{Args: CreateArgs(r.Spec), Env: env})
 	if err != nil {
 		return oci.CreateResult{}, err
 	}
-	id := strings.TrimSpace(string(lastJSON(out.Stdout)))
+	id := strings.TrimSpace(string(cli.LastLine(out.Stdout)))
 	if id == "" || strings.ContainsAny(id, " \t") {
 		return oci.CreateResult{}, oci.Errorf(oci.CodeFailed, oci.OpCreate, "docker returned no container ID")
 	}
@@ -559,7 +498,7 @@ func (e *Engine) inspect(ctx context.Context, op oci.Operation, ref string) (oci
 		return oci.Container{}, err
 	}
 	var raw inspection
-	if err := json.Unmarshal(lastJSON(out.Stdout), &raw); err != nil {
+	if err := json.Unmarshal(cli.LastLine(out.Stdout), &raw); err != nil {
 		return oci.Container{}, &oci.Error{Code: oci.CodeFailed, Op: op, Msg: "docker inspect output was invalid"}
 	}
 	return raw.container(), nil
@@ -571,7 +510,7 @@ func (e *Engine) List(ctx context.Context, r oci.ListRequest) (oci.ListResult, e
 		return oci.ListResult{}, err
 	}
 	args := []string{"ps", "--all", "--quiet", "--no-trunc"}
-	for _, k := range sortedKeys(r.Labels) {
+	for _, k := range cli.SortedKeys(r.Labels) {
 		args = append(args, "--filter", "label="+k+"="+r.Labels[k])
 	}
 	if r.Name != "" {
@@ -590,21 +529,12 @@ func (e *Engine) List(ctx context.Context, r oci.ListRequest) (oci.ListResult, e
 		if err != nil {
 			return oci.ListResult{}, err
 		}
-		if c.ID != id || (r.Name != "" && c.Name != r.Name) || !hasLabels(c.Labels, r.Labels) {
+		if c.ID != id || (r.Name != "" && c.Name != r.Name) || !cli.HasLabels(c.Labels, r.Labels) {
 			continue
 		}
 		res.Containers = append(res.Containers, c)
 	}
 	return res, nil
-}
-
-func hasLabels(have, want map[string]string) bool {
-	for k, v := range want {
-		if got, ok := have[k]; !ok || got != v {
-			return false
-		}
-	}
-	return true
 }
 
 // Logs implements oci.Engine.
@@ -692,7 +622,7 @@ func (e *Engine) EnsureNetwork(ctx context.Context, r oci.NetworkRequest) (oci.N
 	if r.Internal {
 		args = append(args, "--internal")
 	}
-	for _, k := range sortedKeys(r.Labels) {
+	for _, k := range cli.SortedKeys(r.Labels) {
 		args = append(args, "--label", k+"="+r.Labels[k])
 	}
 	if _, err := e.run(ctx, oci.OpEnsureNetwork, Command{Args: append(args, r.Name)}); err != nil {
@@ -729,7 +659,7 @@ func (e *Engine) EnsureVolume(ctx context.Context, r oci.VolumeRequest) (oci.Vol
 		return oci.VolumeResult{}, err
 	}
 	args := []string{"volume", "create"}
-	for _, k := range sortedKeys(r.Labels) {
+	for _, k := range cli.SortedKeys(r.Labels) {
 		args = append(args, "--label", k+"="+r.Labels[k])
 	}
 	if _, err := e.run(ctx, oci.OpEnsureVolume, Command{Args: append(args, r.Name)}); err != nil {
@@ -763,44 +693,16 @@ func (e *Engine) Stats(ctx context.Context, r oci.StatsRequest) (oci.StatsResult
 		return oci.StatsResult{}, err
 	}
 	var raw struct{ CPUPerc, MemUsage, PIDs string }
-	if err := json.Unmarshal(lastJSON(out.Stdout), &raw); err != nil {
+	if err := json.Unmarshal(cli.LastLine(out.Stdout), &raw); err != nil {
 		return oci.StatsResult{}, &oci.Error{Code: oci.CodeFailed, Op: oci.OpStats, Msg: "docker stats output was invalid"}
 	}
 	res := oci.StatsResult{Version: oci.Version}
 	res.CPUPercent, _ = strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(raw.CPUPerc), "%"), 64)
 	used, limit, _ := strings.Cut(raw.MemUsage, "/")
-	res.MemoryBytes = parseSize(used)
-	res.MemoryLimitBytes = parseSize(limit)
+	res.MemoryBytes = cli.ParseSize(used)
+	res.MemoryLimitBytes = cli.ParseSize(limit)
 	res.PIDs, _ = strconv.ParseInt(strings.TrimSpace(raw.PIDs), 10, 64)
 	return res, nil
-}
-
-func parseSize(s string) int64 {
-	s = strings.TrimSpace(s)
-	units := []struct {
-		suffix string
-		mult   float64
-	}{{"TiB", 1 << 40}, {"GiB", 1 << 30}, {"MiB", 1 << 20}, {"KiB", 1 << 10}, {"TB", 1e12}, {"GB", 1e9}, {"MB", 1e6}, {"kB", 1e3}, {"KB", 1e3}, {"B", 1}}
-	for _, u := range units {
-		if strings.HasSuffix(s, u.suffix) {
-			v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(s, u.suffix)), 64)
-			if err != nil {
-				return 0
-			}
-			return int64(v * u.mult)
-		}
-	}
-	v, _ := strconv.ParseInt(s, 10, 64)
-	return v
-}
-
-func sortedKeys[T any](m map[string]T) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // ---- inspect projection ----
@@ -885,7 +787,7 @@ func (raw inspection) container() oci.Container {
 	for _, d := range raw.HostConfig.Devices {
 		c.Devices = append(c.Devices, oci.Device{Source: d.PathOnHost, Target: d.PathInContainer, Permissions: d.CgroupPermissions})
 	}
-	keys := sortedKeys(raw.NetworkSettings.Ports)
+	keys := cli.SortedKeys(raw.NetworkSettings.Ports)
 	for _, key := range keys {
 		portText, proto, _ := strings.Cut(key, "/")
 		port, _ := strconv.Atoi(portText)
@@ -907,17 +809,9 @@ func (raw inspection) container() oci.Container {
 	if raw.State.Health != nil {
 		c.State.Health = raw.State.Health.Status
 	}
-	c.State.StartedAt = parseTime(raw.State.StartedAt)
-	c.State.FinishedAt = parseTime(raw.State.FinishedAt)
+	c.State.StartedAt = cli.ParseTime(raw.State.StartedAt)
+	c.State.FinishedAt = cli.ParseTime(raw.State.FinishedAt)
 	return c
-}
-
-func parseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil || t.Year() <= 1 {
-		return time.Time{}
-	}
-	return t
 }
 
 // String describes the engine for logs without exposing configuration secrets.

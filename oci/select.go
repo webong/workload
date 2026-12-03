@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // ErrNoEngine is returned by Select when no engine is available with every capability.
@@ -131,7 +132,7 @@ func EnvDigest(value string) string {
 // values, working directory, user, network, read-only root, resources, and the presence of
 // every secret name. Labels are the caller's to check.
 func (c Container) Matches(spec ContainerSpec) bool {
-	if c.Image != spec.Image {
+	if NormalizeImage(c.Image) != NormalizeImage(spec.Image) {
 		return false
 	}
 	if len(spec.Entrypoint) > 0 {
@@ -181,4 +182,25 @@ func IsNotFound(err error) bool { return CodeOf(err) == CodeNotFound }
 func IsUnsupported(err error) bool {
 	var e *Error
 	return errors.As(err, &e) && e.Code == CodeUnsupported
+}
+
+// NormalizeImage returns the fully qualified form of an image reference, as engines that
+// resolve references report them: "busybox:1.36" is "docker.io/library/busybox:1.36", and
+// a reference with neither tag nor digest has the tag "latest".
+func NormalizeImage(ref string) string {
+	name, digest, _ := strings.Cut(ref, "@")
+	slash := strings.IndexByte(name, '/')
+	if slash < 0 || !strings.ContainsAny(name[:slash], ".:") && name[:slash] != "localhost" {
+		name = "docker.io/" + name
+	}
+	if rest, ok := strings.CutPrefix(name, "docker.io/"); ok && !strings.Contains(rest, "/") {
+		name = "docker.io/library/" + rest
+	}
+	if digest != "" {
+		return name + "@" + digest
+	}
+	if i := strings.LastIndexByte(name, ':'); i < 0 || strings.Contains(name[i:], "/") {
+		name += ":latest"
+	}
+	return name
 }
