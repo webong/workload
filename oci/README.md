@@ -9,7 +9,7 @@ engines implement it in their own packages.
 | `oci/docker` | The Docker engine, driven through the docker CLI |
 | `oci/ocifake` | An in-memory engine with injected faults, for tests |
 | `oci/ocitest` | The conformance suite every engine runs |
-| `oci/sandboxreport` | Observation + launch + created container + consumer policy → `sandbox.Report` of `github.com/webong/ext/src/cto/sandbox` |
+| `oci/sandboxreport` | Observation + launch + created container + consumer policy → `sandbox.Report` of `github.com/webong/ext/src/cto/sandbox`. A nested module (Go 1.26, requires `src/cto`), so the root module stays on Go 1.25 and the standard library |
 
 ## Boundaries
 
@@ -35,3 +35,9 @@ fixes reports. A change to an existing case makes a `v2` directory.
 
 Podman and Apple Container engines. The Docker engine does not provide events, and exec
 cannot kill a command that outlives its timeout inside the container.
+
+## Releasing `oci/sandboxreport`
+
+Its `go.mod` replaces the parent module with `../..` until a workload release contains the
+`oci` packages. Tag the parent first, then require that version, drop the `replace`, and tag
+`oci/sandboxreport/vX.Y.Z`.

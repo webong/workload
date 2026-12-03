@@ -8,9 +8,7 @@ if they exit, and stops them when your app no longer needs them.
 
 Your app decides what should run and where. Workload handles running it.
 
-Requires Go 1.26 or newer. Apart from the standard library, the module depends only on
-ext's sandbox contract (`github.com/webong/ext/src/cto`), whose `sandbox` package is itself
-standard-library only.
+Requires Go 1.25 or newer. The Go module uses only the standard library.
 
 ```sh
 go get github.com/webong/workload@v0.2.1
@@ -122,9 +120,12 @@ mounts, ports, resources, devices, secret references and ownership labels needs 
 Engines live in their own packages and are chosen by the capabilities they declare
 (`oci.Select`), never by name: [`oci/docker`](oci/docker/) drives the Docker CLI and
 [`oci/ocifake`](oci/ocifake/) is an in-memory engine for tests. Both pass the
-conformance suite in [`oci/ocitest`](oci/ocitest/). [`oci/sandboxreport`](oci/sandboxreport/)
-turns an engine's observation and a created container into a report of ext's sandbox
-contract; a request never makes a class enforced.
+conformance suite in [`oci/ocitest`](oci/ocitest/).
+
+[`oci/sandboxreport`](oci/sandboxreport/) turns an engine's observation and a created
+container into a report of ext's sandbox contract; a request never makes a class
+enforced. It is a separate module (`github.com/webong/workload/oci/sandboxreport`) because
+it requires `github.com/webong/ext/src/cto` and Go 1.26; the root module does not.
 
 The Docker driver runs on this library. Its containers set `no-new-privileges`, and the
 values of `DockerDriverConfig.EnvironmentFile` reach the container through the CLI's
@@ -179,11 +180,12 @@ go vet ./...
 ```
 
 CI runs builds, formatting checks, vet, and race tests on Linux and macOS with
-Go 1.26 and the latest stable Go version. It also tests against real Docker and
+Go 1.25 and the latest stable Go version. It also tests against real Docker and
 Kubernetes environments.
 
-Tests that need only a Docker daemon (the `oci/docker` conformance suite, the sandbox
-report and the restart tests in `integration/`) run whenever `docker` reaches a daemon and
+Tests that need only a Docker daemon (the `oci/docker` conformance suite, the restart
+tests in `integration/`, and the sandbox report test, run from `oci/sandboxreport` with
+Go 1.26) run whenever `docker` reaches a daemon and
 can pull `busybox`, and skip otherwise. `WORKLOAD_TEST_DOCKER_BINARY` selects another CLI.
 
 To run the remaining integration tests locally, start Docker, then use:
