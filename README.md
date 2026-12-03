@@ -8,7 +8,9 @@ if they exit, and stops them when your app no longer needs them.
 
 Your app decides what should run and where. Workload handles running it.
 
-Requires Go 1.25 or newer. The Go module uses only the standard library.
+Requires Go 1.26 or newer. Apart from the standard library, the module depends only on
+ext's sandbox contract (`github.com/webong/ext/src/cto`), whose `sandbox` package is itself
+standard-library only.
 
 ```sh
 go get github.com/webong/workload@v0.2.1
@@ -108,6 +110,26 @@ You can request memory, CPU, and process-count limits. Docker supports all three
 Kubernetes supports memory and CPU. The local driver does not support these limits.
 Unsupported requests return an error rather than being silently ignored.
 
+## Container engines
+
+Package [`oci`](oci/) is workload's container engine library: versioned requests and
+results for observing an engine, pulling and building images, creating, starting,
+stopping, removing and inspecting containers, and reading bounded logs and exec output.
+Network, volume, stats and events are optional capabilities; an engine that does not
+declare one returns an `unsupported` error. Validation of image references, launches,
+mounts, ports, resources, devices, secret references and ownership labels needs no engine.
+
+Engines live in their own packages and are chosen by the capabilities they declare
+(`oci.Select`), never by name: [`oci/docker`](oci/docker/) drives the Docker CLI and
+[`oci/ocifake`](oci/ocifake/) is an in-memory engine for tests. Both pass the
+conformance suite in [`oci/ocitest`](oci/ocitest/). [`oci/sandboxreport`](oci/sandboxreport/)
+turns an engine's observation and a created container into a report of ext's sandbox
+contract; a request never makes a class enforced.
+
+The Docker driver runs on this library. Its containers set `no-new-privileges`, and the
+values of `DockerDriverConfig.EnvironmentFile` reach the container through the CLI's
+environment rather than its arguments.
+
 ## Keep control in your app
 
 You do not need a separate scheduling service. Your app can load settings from a
@@ -157,10 +179,14 @@ go vet ./...
 ```
 
 CI runs builds, formatting checks, vet, and race tests on Linux and macOS with
-Go 1.25 and the latest stable Go version. It also tests against real Docker and
+Go 1.26 and the latest stable Go version. It also tests against real Docker and
 Kubernetes environments.
 
-To run those integration tests locally, start Docker, then use:
+Tests that need only a Docker daemon (the `oci/docker` conformance suite, the sandbox
+report and the restart tests in `integration/`) run whenever `docker` reaches a daemon and
+can pull `busybox`, and skip otherwise. `WORKLOAD_TEST_DOCKER_BINARY` selects another CLI.
+
+To run the remaining integration tests locally, start Docker, then use:
 
 ```sh
 scripts/integration-test.sh docker

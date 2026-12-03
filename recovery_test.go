@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/webong/workload/oci"
+	"github.com/webong/workload/oci/ocifake"
 )
 
 type recoveryWorkload struct{ launch LaunchSpec }
@@ -30,10 +32,42 @@ func recoveryDefinition() *recoveryWorkload {
 type runtimeFake struct {
 	mu                                                         sync.Mutex
 	calls                                                      []string
-	container                                                  *dockerInspection
 	pod                                                        map[string]any
-	containersCreated, podsCreated                             int
+	podsCreated                                                int
 	failAPI, failStop, loseCreate, holdDelete, replaceOnDelete bool
+	// engine stands in for Docker: the Docker driver runs on the oci library, so its
+	// tests use the library's fake engine instead of a command fake.
+	engine *ocifake.Engine
+}
+
+func (f *runtimeFake) docker() *ocifake.Engine {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.engine == nil {
+		f.engine = ocifake.New(ocifake.Config{PublishContainerPorts: true})
+		f.engine.LoseCreateResponse(f.loseCreate)
+	}
+	return f.engine
+}
+
+// container changes the only Docker container, as an outside actor would.
+func (f *runtimeFake) container(t *testing.T, fn func(*oci.Container)) {
+	t.Helper()
+	ids := f.docker().IDs()
+	if len(ids) != 1 {
+		t.Fatalf("expected one container, have %d", len(ids))
+	}
+	f.docker().Mutate(ids[0], fn)
+}
+
+func (f *runtimeFake) setFailStop(fail bool) {
+	f.change(func() { f.failStop = fail })
+	var err error
+	if fail {
+		err = errors.New("daemon stop failed")
+	}
+	f.docker().Fail(oci.OpStop, err)
+	f.docker().Fail(oci.OpRemove, err)
 }
 
 func (f *runtimeFake) Output(ctx context.Context, input []byte, binary string, args ...string) (string, error) {
@@ -46,101 +80,6 @@ func (f *runtimeFake) Output(ctx context.Context, input []byte, binary string, a
 	f.calls = append(f.calls, call)
 	if f.failAPI {
 		return "", errors.New("runtime unavailable")
-	}
-	if binary == "docker" {
-		switch {
-		case len(args) > 0 && args[0] == "ps":
-			if f.container == nil {
-				return "", nil
-			}
-			filter := valueAfter(args, "--filter")
-			if strings.HasPrefix(filter, "id=") && filter != "id="+f.container.ID {
-				return "", nil
-			}
-			if strings.HasPrefix(filter, "name=") && filter != "name=^"+f.container.Name+"$" {
-				return "", nil
-			}
-			return f.container.ID, nil
-		case len(args) > 0 && args[0] == "inspect":
-			if f.container == nil {
-				return "", errors.New("absent")
-			}
-			return encoded(f.container), nil
-		case len(args) > 0 && args[0] == "run":
-			f.containersCreated++
-			v := &dockerInspection{}
-			v.ID = fmt.Sprint("container-", f.containersCreated)
-			v.Name = "/" + valueAfter(args, "--name")
-			v.Config.Labels = map[string]string{}
-			for i, a := range args {
-				if a == "--label" {
-					k, vv, _ := strings.Cut(args[i+1], "=")
-					v.Config.Labels[k] = vv
-				}
-			}
-			for i, a := range args {
-				if a == "--entrypoint" {
-					v.Config.Image = args[i+2]
-					v.Config.Entrypoint = []string{args[i+1]}
-					v.Config.Cmd = append([]string(nil), args[i+3:]...)
-				}
-				if a == "--env" {
-					v.Config.Env = append(v.Config.Env, args[i+1])
-				}
-				if a == "--workdir" {
-					v.Config.WorkingDir = args[i+1]
-				}
-				if a == "--memory" {
-					v.HostConfig.Memory, _ = strconv.ParseInt(args[i+1], 10, 64)
-				}
-				if a == "--cpus" {
-					cpu, _ := strconv.ParseFloat(args[i+1], 64)
-					v.HostConfig.NanoCpus = int64(cpu * 1e9)
-				}
-				if a == "--pids-limit" {
-					limit, _ := strconv.ParseInt(args[i+1], 10, 64)
-					v.HostConfig.PidsLimit = &limit
-				}
-				if a == "--network" {
-					v.HostConfig.NetworkMode = args[i+1]
-				}
-			}
-			v.State.Running = true
-			v.State.Pid = 42
-			v.NetworkSettings.Ports = map[string][]struct {
-				HostIP   string `json:"HostIp"`
-				HostPort string `json:"HostPort"`
-			}{}
-			for i, a := range args {
-				if a == "--publish" {
-					parts := strings.Split(args[i+1], ":")
-					port := parts[len(parts)-1]
-					v.NetworkSettings.Ports[port+"/tcp"] = []struct {
-						HostIP   string `json:"HostIp"`
-						HostPort string `json:"HostPort"`
-					}{{"127.0.0.1", port}}
-				}
-			}
-			f.container = v
-			if f.loseCreate {
-				return "", errors.New("creation response lost")
-			}
-			return v.ID, nil
-		case len(args) > 0 && args[0] == "stop":
-			if f.failStop {
-				return "", errors.New("daemon stop failed")
-			}
-			if f.container != nil {
-				f.container.State.Running = false
-			}
-			return "", nil
-		case len(args) > 0 && args[0] == "rm":
-			if f.failStop {
-				return "", errors.New("daemon remove failed")
-			}
-			f.container = nil
-			return "", nil
-		}
 	}
 	switch {
 	case strings.Contains(call, "get pods "):
@@ -197,13 +136,14 @@ func valueAfter(args []string, key string) string {
 }
 func (f *runtimeFake) change(fn func()) { f.mu.Lock(); defer f.mu.Unlock(); fn() }
 func (f *runtimeFake) counts() (int, int) {
+	containers := f.docker().Created()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.containersCreated, f.podsCreated
+	return containers, f.podsCreated
 }
 func testDocker(t *testing.T, f *runtimeFake) *DockerDriver {
 	t.Helper()
-	d, err := newDockerDriver(DockerDriverConfig{Binary: "docker", NodeID: "node-a", PublishHost: "127.0.0.1", StartTimeout: time.Second, StopTimeout: time.Second}, f)
+	d, err := newDockerDriver(DockerDriverConfig{Binary: "docker", NodeID: "node-a", PublishHost: "127.0.0.1", StartTimeout: time.Second, StopTimeout: time.Second}, f.docker())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,9 +203,9 @@ func TestDockerRecoveryChecksCompleteLaunch(t *testing.T) {
 			case "image":
 				definition.launch.Image = "server:v2"
 			case "actual-command":
-				f.change(func() { f.container.Config.Cmd = []string{"mutated"} })
+				f.container(t, func(c *oci.Container) { c.Command = []string{"mutated"} })
 			case "actual-limits":
-				f.change(func() { f.container.HostConfig.Memory = 512 })
+				f.container(t, func(c *oci.Container) { c.Resources.MemoryBytes = 512 })
 			}
 			replacement, err := testDocker(t, f).Start(t.Context(), s, definition)
 			if err != nil {
@@ -347,23 +287,23 @@ func TestPersistentDriversRefuseForeignOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.change(func() {
-				if kind == DriverDocker {
-					f.container.Config.Labels["workload.provisioning.node"] = "foreign"
-				} else {
+			if kind == DriverDocker {
+				f.container(t, func(c *oci.Container) { c.Labels["workload.provisioning.node"] = "foreign" })
+			} else {
+				f.change(func() {
 					f.pod["metadata"].(map[string]any)["labels"].(map[string]any)["workload.webong.dev/node"] = "foreign"
-				}
-			})
+				})
+			}
 			if _, err = d.Start(t.Context(), s, recoveryDefinition()); err == nil {
 				t.Fatal("adopted foreign resource")
 			}
-			f.change(func() {
-				if kind == DriverDocker {
-					f.container.Config.Labels["workload.provisioning.node"] = runtimeLabelValue("node-a")
-				} else {
+			if kind == DriverDocker {
+				f.container(t, func(c *oci.Container) { c.Labels["workload.provisioning.node"] = runtimeLabelValue("node-a") })
+			} else {
+				f.change(func() {
 					f.pod["metadata"].(map[string]any)["labels"].(map[string]any)["workload.webong.dev/node"] = runtimeLabelValue("node-a")
-				}
-			})
+				})
+			}
 			p, err := d.Start(t.Context(), s, recoveryDefinition())
 			if err != nil {
 				t.Fatal(err)
@@ -388,7 +328,7 @@ func TestStopFailuresDoNotConfirmTermination(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.change(func() { f.failStop = true })
+			f.setFailStop(true)
 			if err = p.Stop(t.Context()); err == nil {
 				t.Fatal("stop unexpectedly succeeded")
 			}
@@ -397,7 +337,7 @@ func TestStopFailuresDoNotConfirmTermination(t *testing.T) {
 				t.Fatal("failed stop closed Done")
 			default:
 			}
-			f.change(func() { f.failStop = false })
+			f.setFailStop(false)
 			stopTestProcess(t, p)
 		})
 	}
@@ -540,36 +480,36 @@ func TestStaleCleanupOnlyDeletesOwnedResources(t *testing.T) {
 			if err = d.PrepareDesired(t.Context(), map[string]Spec{s.AssignmentID: s}); err != nil {
 				t.Fatal(err)
 			}
-			f.change(func() {
-				if kind == DriverDocker {
-					f.container.Config.Labels["workload.provisioning.node"] = "foreign"
-				} else {
+			if kind == DriverDocker {
+				f.container(t, func(c *oci.Container) { c.Labels["workload.provisioning.node"] = "foreign" })
+			} else {
+				f.change(func() {
 					f.pod["metadata"].(map[string]any)["labels"].(map[string]any)["workload.webong.dev/node"] = "foreign"
-				}
-			})
+				})
+			}
 			if err = d.PrepareDesired(t.Context(), nil); err != nil {
 				t.Fatal(err)
 			}
-			f.change(func() {
-				if kind == DriverDocker {
-					if f.container == nil {
-						t.Fatal("deleted foreign container")
-					}
-					f.container.Config.Labels["workload.provisioning.node"] = runtimeLabelValue("node-a")
-				} else {
+			if kind == DriverDocker {
+				if len(f.docker().IDs()) == 0 {
+					t.Fatal("deleted foreign container")
+				}
+				f.container(t, func(c *oci.Container) { c.Labels["workload.provisioning.node"] = runtimeLabelValue("node-a") })
+			} else {
+				f.change(func() {
 					if f.pod == nil {
 						t.Fatal("deleted foreign pod")
 					}
 					f.pod["metadata"].(map[string]any)["labels"].(map[string]any)["workload.webong.dev/node"] = runtimeLabelValue("node-a")
-				}
-			})
+				})
+			}
 			if err = d.PrepareDesired(t.Context(), nil); err != nil {
 				t.Fatal(err)
 			}
+			if kind == DriverDocker && len(f.docker().IDs()) != 0 {
+				t.Fatal("stale container retained")
+			}
 			f.change(func() {
-				if kind == DriverDocker && f.container != nil {
-					t.Fatal("stale container retained")
-				}
 				if kind == DriverKubernetes && f.pod != nil {
 					t.Fatal("stale pod retained")
 				}

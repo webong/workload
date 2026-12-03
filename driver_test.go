@@ -1,7 +1,10 @@
 package workload
 
 import (
+	"os"
+
 	"context"
+	ocidocker "github.com/webong/workload/oci/docker"
 	"strings"
 	"testing"
 	"time"
@@ -69,7 +72,7 @@ func TestDriverRegistryPreparesOnlyDesiredAssignmentsPerRuntime(t *testing.T) {
 	}
 }
 
-func TestDockerRunArgumentsDescribeManagedWorkloadContainer(t *testing.T) {
+func TestDockerLaunchDescribesManagedWorkloadContainer(t *testing.T) {
 	spec := validSpec()
 	spec.Driver = DriverDocker
 	config := DockerDriverConfig{
@@ -80,21 +83,23 @@ func TestDockerRunArgumentsDescribeManagedWorkloadContainer(t *testing.T) {
 		Image: "registry.example.test/server:v1", Executable: "server",
 		Arguments: []string{"serve", "--port=8080"}, Environment: []string{"SERVER_ID=server-1"}, Port: 8080,
 	}
-	args, err := dockerRunArguments(config, spec, "instance-1", "gateway-instance-1", launch)
+	container, err := dockerContainerSpec(config, spec, "gateway-instance-1", "fingerprint-1", launch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	arguments := strings.Join(args, " ")
+	arguments := strings.Join(ocidocker.CreateArgs(container), " ")
 	for _, expected := range []string{
 		"--name gateway-instance-1",
 		"--network workload",
-
 		"--publish 127.0.0.1::8080",
 		"--env SERVER_ID=server-1",
 		"--label workload.provisioning.type=" + runtimeLabelValue("test"),
 		"--label workload.provisioning.node=" + runtimeLabelValue("node-a"),
 		"--label workload.provisioning.target=" + runtimeLabelValue("target-a"),
-		"--entrypoint server registry.example.test/server:v1 serve --port=8080",
+		"--label workload.provisioning.instance=" + spec.AssignmentID,
+		"--label workload.provisioning.fingerprint=fingerprint-1",
+		"--security-opt no-new-privileges",
+		"--entrypoint server -- registry.example.test/server:v1 serve --port=8080",
 	} {
 		if !strings.Contains(arguments, expected) {
 			t.Fatalf("expected Docker arguments to contain %q: %s", expected, arguments)
@@ -102,10 +107,37 @@ func TestDockerRunArgumentsDescribeManagedWorkloadContainer(t *testing.T) {
 	}
 }
 
-func TestDockerContainerIDIgnoresFirstPullProgress(t *testing.T) {
-	output := "Unable to find image locally\nlayer: Pull complete\nsha256: digest\n0123456789abcdef"
-	if id := dockerContainerID(output); id != "0123456789abcdef" {
-		t.Fatalf("unexpected container ID %q", id)
+func TestDockerEnvironmentFileValuesTravelAsSecretReferences(t *testing.T) {
+	path := t.TempDir() + "/env"
+	t.Setenv("WORKLOAD_FROM_HOST", "host-value")
+	if err := os.WriteFile(path, []byte("# comment\n\nTOKEN=s3cr3t\n  MODE=file\nWORKLOAD_FROM_HOST\nUNSET_IN_HOST_ENV_XYZ\nTOKEN=last\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec := validSpec()
+	spec.Driver = DriverDocker
+	launch := LaunchSpec{Image: "server:v1", Executable: "server", Environment: []string{"MODE=launch"}}
+	container, err := dockerContainerSpec(DockerDriverConfig{NodeID: "n", EnvironmentFile: path, PublishHost: "127.0.0.1"}, spec, "name", "fp", launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := map[string]string{}
+	for _, s := range container.Secrets {
+		refs[s.Name] = s.Ref
+	}
+	if len(refs) != 2 || refs["TOKEN"] == "" || refs["WORKLOAD_FROM_HOST"] == "" {
+		t.Fatalf("secret references: %+v", container.Secrets)
+	}
+	if strings.Contains(strings.Join(ocidocker.CreateArgs(container), " "), "s3cr3t") {
+		t.Fatal("an environment file value reached the Docker arguments")
+	}
+	resolve := environmentFileSecrets(path)
+	for name, want := range map[string]string{"TOKEN": "last", "WORKLOAD_FROM_HOST": "host-value"} {
+		if got, err := resolve(t.Context(), refs[name]); err != nil || got != want {
+			t.Fatalf("%s resolved to %q, %v", name, got, err)
+		}
+	}
+	if _, err := resolve(t.Context(), "other:TOKEN"); err == nil {
+		t.Fatal("a foreign reference was resolved")
 	}
 }
 

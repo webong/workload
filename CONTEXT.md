@@ -39,3 +39,13 @@ _Avoid_: durable desired state
 **Fencing**: A host-provided mechanism that prevents an old controller or workload
 from acting after ownership changes.
 _Avoid_: lease expiry
+
+**Engine**: A container runtime reached through the `oci` contract, described by its
+Observation: availability, boundary, capabilities and per-class enforcement.
+_Avoid_: choosing an engine by its name
+
+**Capability**: A feature an engine declares. Shared code selects engines and refuses
+launch options by capability.
+
+**Sandbox report**: What a launch actually enforces, built from the engine's observation and
+the created container, never from what the launch requested.
