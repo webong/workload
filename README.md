@@ -118,9 +118,11 @@ declare one returns an `unsupported` error. Validation of image references, laun
 mounts, ports, resources, devices, secret references and ownership labels needs no engine.
 
 Engines live in their own packages and are chosen by the capabilities they declare
-(`oci.Select`), never by name: [`oci/docker`](oci/docker/) drives the Docker CLI and
-[`oci/ocifake`](oci/ocifake/) is an in-memory engine for tests. Both pass the
-conformance suite in [`oci/ocitest`](oci/ocitest/).
+(`oci.Select`), never by name. [`oci/docker`](oci/docker/), [`oci/podman`](oci/podman/)
+and [`oci/applecontainer`](oci/applecontainer/) drive the Docker, Podman and Apple
+Container CLIs, and [`oci/ocifake`](oci/ocifake/) is an in-memory engine for tests. Each
+is held to the conformance suite in [`oci/ocitest`](oci/ocitest/). Only the Docker driver
+runs on the library so far; Podman and Apple Container are not yet assignment paths.
 
 [`oci/sandboxreport`](oci/sandboxreport/) turns an engine's observation and a created
 container into a report of ext's sandbox contract; a request never makes a class
@@ -187,6 +189,10 @@ Tests that need only a Docker daemon (the `oci/docker` conformance suite, the re
 tests in `integration/`, and the sandbox report test, run from `oci/sandboxreport` with
 Go 1.26) run whenever `docker` reaches a daemon and
 can pull `busybox`, and skip otherwise. `WORKLOAD_TEST_DOCKER_BINARY` selects another CLI.
+In the same way, the `oci/podman` tests run when `podman info` answers
+(`WORKLOAD_TEST_PODMAN_BINARY`, `WORKLOAD_TEST_PODMAN_CONNECTION`; CI runs them on Linux),
+and the `oci/applecontainer` tests run when `container system status` reports the
+services running (`WORKLOAD_TEST_APPLE_CONTAINER_BINARY`; CI cannot run them).
 
 To run the remaining integration tests locally, start Docker, then use:
 

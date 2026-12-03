@@ -86,6 +86,31 @@ jobs:
       - name: Test with race detector
         run: go test -race -count=1 -timeout=3m ./...
 
+  podman:
+    # The runner image ships rootless Podman; the engine's real tests must run, not skip.
+    name: Real Podman engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache-dependency-path: go.mod
+
+      - name: Show Podman
+        run: podman version && podman info
+
+      - name: Test against real Podman
+        env:
+          WORKLOAD_TEST_REQUIRE_PODMAN: '1'
+        run: go test -race -count=1 -timeout=10m -v -run 'Podman' ./oci/podman/
+
   integration:
     name: Real ${{ matrix.runtime }} integration
     runs-on: ubuntu-24.04
