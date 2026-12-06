@@ -66,6 +66,9 @@ type Engine struct {
 	expires  time.Time
 }
 
+// hostPlatform is the platform of the virtual machines this host runs.
+var hostPlatform = "linux/" + runtime.GOARCH
+
 const (
 	observationTTL = time.Minute
 	// maxNameLen is the longest container name the tool accepts.
@@ -196,7 +199,11 @@ func (e *Engine) Observe(ctx context.Context, r oci.ObserveRequest) (oci.Observa
 
 func describe(obs oci.Observation, status systemStatus) oci.Observation {
 	obs.Available = true
+	// The tool reports "container-apiserver version 1.2.0 (build: release, commit: …)".
 	obs.EngineVersion = status.APIServerVersion
+	if _, rest, ok := strings.Cut(status.APIServerVersion, "version "); ok {
+		obs.EngineVersion, _, _ = strings.Cut(rest, " ")
+	}
 	obs.OS = "linux"                             // the guest each container runs
 	obs.Arch = cli.NormalizeArch(runtime.GOARCH) // the tool runs on Apple silicon only
 	obs.Rootless = true                          // the services and virtual machines run as the user
@@ -254,10 +261,9 @@ func (e *Engine) Pull(ctx context.Context, r oci.PullRequest) (oci.PullResult, e
 	if err := r.Validate(); err != nil {
 		return oci.PullResult{}, err
 	}
-	args := []string{"image", "pull", "--progress", "none"}
-	if r.Platform != "" {
-		args = append(args, "--platform", r.Platform)
-	}
+	// Without a platform the tool unpacks every variant of a multi-platform image, each
+	// into its own disk image of about a gigabyte; only the host's is needed.
+	args := []string{"image", "pull", "--progress", "none", "--platform", cli.FirstNonEmpty(r.Platform, hostPlatform)}
 	if _, err := e.run(ctx, oci.OpPull, Command{Args: append(args, r.Image)}); err != nil {
 		return oci.PullResult{}, err
 	}

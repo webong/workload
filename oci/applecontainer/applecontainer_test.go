@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -38,7 +39,7 @@ func (s *scripted) Run(ctx context.Context, c applecontainer.Command) (applecont
 	return applecontainer.Result{ExitCode: 1, Stderr: []byte("Error: unexpected call: " + strings.Join(c.Args, " "))}, nil
 }
 
-const runningStatus = `{"apiServerAppName":"container-apiserver","apiServerBuild":"release","apiServerCommit":"6e65319","apiServerVersion":"1.2.0","appRoot":"/Users/me/Library/Application Support/com.apple.container/","installRoot":"/usr/local/","logRoot":null,"status":"running"}`
+const runningStatus = `{"apiServerAppName":"container-apiserver","apiServerBuild":"release","apiServerCommit":"6e65319","apiServerVersion":"container-apiserver version 1.2.0 (build: release, commit: 6e65319)","appRoot":"/Users/me/Library/Application Support/com.apple.container/","installRoot":"/usr/local/","logRoot":null,"status":"running"}`
 
 func newScripted() *scripted {
 	return &scripted{answers: map[string]applecontainer.Result{"system status": {Stdout: []byte(runningStatus)}}}
@@ -244,6 +245,25 @@ func TestStopIsConfirmedOnlyByInspection(t *testing.T) {
 	res, err = applecontainer.New(applecontainer.Config{Runner: r}).Stop(t.Context(), oci.StopRequest{ID: "app"})
 	if err != nil || !res.Stopped || res.Absent {
 		t.Fatalf("stopping a stopped container: %+v %v", res, err)
+	}
+}
+
+func TestPullUnpacksOnlyOnePlatform(t *testing.T) {
+	r := &scripted{answers: map[string]applecontainer.Result{
+		"image pull":    {},
+		"image inspect": {Stdout: []byte(`[{"id":"73aa","configuration":{"name":"docker.io/library/busybox:1.36.1"}}]`)},
+	}}
+	e := applecontainer.New(applecontainer.Config{Runner: r})
+	res, err := e.Pull(t.Context(), oci.PullRequest{Image: "busybox:1.36.1"})
+	if err != nil || res.ID != "73aa" {
+		t.Fatalf("pull: %+v %v", res, err)
+	}
+	if got := strings.Join(r.calls[0].Args, " "); got != "image pull --progress none --platform linux/"+runtime.GOARCH+" busybox:1.36.1" {
+		t.Fatalf("pull arguments: %s", got)
+	}
+	if _, err := e.Pull(t.Context(), oci.PullRequest{Image: "busybox:1.36.1", Platform: "linux/amd64"}); err != nil ||
+		!strings.Contains(strings.Join(r.calls[2].Args, " "), "--platform linux/amd64") {
+		t.Fatalf("an explicit platform was not kept: %v %v", r.calls[2].Args, err)
 	}
 }
 
