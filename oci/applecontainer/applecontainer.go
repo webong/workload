@@ -147,7 +147,7 @@ func classify(op oci.Operation, res Result) *oci.Error {
 	switch {
 	case strings.Contains(lower, "container system start"), strings.Contains(lower, "apiserver is not running"),
 		strings.Contains(lower, "not registered with launchd"), strings.Contains(lower, "xpc connection"),
-		strings.Contains(lower, "plugins are unavailable"):
+		strings.Contains(lower, "plugins are unavailable"), strings.Contains(lower, "default kernel not configured"):
 		code = oci.CodeUnavailable
 	case strings.Contains(lower, "already exists"), strings.Contains(lower, "exists:"), strings.Contains(lower, "is running"),
 		strings.Contains(lower, "is not running"), strings.Contains(lower, "not in a running state"):

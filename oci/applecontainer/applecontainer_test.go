@@ -248,6 +248,17 @@ func TestStopIsConfirmedOnlyByInspection(t *testing.T) {
 	}
 }
 
+// Without a kernel the services run but nothing can start: the engine is unavailable,
+// not failing one launch.
+func TestMissingKernelIsUnavailable(t *testing.T) {
+	r := newScripted()
+	r.answers["create"] = applecontainer.Result{ExitCode: 1, Stderr: []byte("Error: default kernel not configured for architecture arm64, please use the `container system kernel set` command to configure it")}
+	_, err := applecontainer.New(applecontainer.Config{Runner: r}).Create(t.Context(), oci.CreateRequest{Spec: oci.ContainerSpec{Name: "app", Image: "busybox:1"}})
+	if oci.CodeOf(err) != oci.CodeUnavailable {
+		t.Fatalf("create without a kernel: %v", err)
+	}
+}
+
 func TestPullUnpacksOnlyOnePlatform(t *testing.T) {
 	r := &scripted{answers: map[string]applecontainer.Result{
 		"image pull":    {},
