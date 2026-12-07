@@ -57,8 +57,8 @@ fixes reports. A change to an existing case makes a `v2` directory.
 Assignment paths on Podman and Apple Container: the Docker driver is the only one on the
 library, and the others stay off until they show equivalent behavior. No engine provides
 events yet, and exec cannot kill a command that outlives its timeout inside the container.
-The Apple Container engine has been checked against the 1.2.0 CLI source but not yet run
-against the live tool.
+The Apple Container engine passes the conformance and secret tests against container 1.2.0
+on Apple silicon, but CI cannot run it, so those tests run only on a Mac.
 
 ## Releasing `oci/sandboxreport`
 
