@@ -33,8 +33,10 @@ const (
 	CapEvents  Capability = "events"
 )
 
-// Enforcement is whether an engine enforces one sandbox class here, and why not. Class
-// names and reasons are those of github.com/webong/ext/src/cto/sandbox.
+// Enforcement is whether an engine enforces one sandbox class here, and why not. Classes
+// are named like "network.none" or "resources.memoryBytes", and a reason is
+// "unsupported" or "permission"; the names follow Ext's sandbox contract
+// (github.com/webong/ext/src/cto/sandbox) without depending on it.
 type Enforcement struct {
 	Enforced bool   `json:"enforced"`
 	Reason   string `json:"reason,omitempty"`

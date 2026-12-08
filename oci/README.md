@@ -5,13 +5,12 @@ engines implement it in their own packages.
 
 | Package | What it is |
 | --- | --- |
-| `oci` | `Version` (`workload.oci/v1`), the `Engine` interface and optional `NetworkEngine`, `VolumeEngine`, `StatsEngine`, `EventsEngine`; requests and results; error codes; validation; `Select` by capability |
+| `oci` | `Version` (`workload.oci/v1`), the `Engine` interface and optional `NetworkEngine`, `VolumeEngine`, `StatsEngine`, `EventsEngine`; requests and results; error codes; validation; `Select` by capability; `EnforcementFor` |
 | `oci/docker` | The Docker engine, driven through the docker CLI |
 | `oci/podman` | The Podman engine, driven through the podman CLI (on macOS, through a Podman machine) |
 | `oci/applecontainer` | The Apple Container engine, driven through the `container` CLI on macOS: a virtual machine per container, so a kernel boundary |
 | `oci/ocifake` | An in-memory engine with injected faults, for tests |
 | `oci/ocitest` | The conformance suite every engine runs |
-| `oci/sandboxreport` | Observation + launch + created container + consumer policy → `sandbox.Report` of `github.com/webong/ext/src/cto/sandbox`. A nested module (Go 1.26, requires `src/cto`), so the root module stays on Go 1.25 and the standard library |
 
 ## Boundaries
 
@@ -24,9 +23,11 @@ engines implement it in their own packages.
   the optional operations return `unsupported` when the engine does not provide them.
 - Stop is confirmed only by a later inspection. A transport failure is never evidence that
   a container stopped, and a lost create response is resolved by listing by name and labels.
-- A sandbox report's boundary and enforced classes come from the engine. A request never
-  makes a class enforced, and a launch that exceeds the consumer's grant reports the refused
-  classes unenforced.
+- `EnforcementFor` takes the boundary and enforced classes from the engine, and marks a
+  class unenforced when the created container does not show its setting. A request never
+  makes a class enforced. Policy, such as grants, refusals and accepted boundaries, belongs
+  to the consuming app; [the sandbox report guide](../docs/sandbox-report.md) shows how to
+  apply Ext's.
 
 ## Engine conventions
 
@@ -49,8 +50,8 @@ tool provides.
 
 ## Fixtures
 
-`testdata/v1/validation.json` fixes validation and `sandboxreport/testdata/v1/reports.json`
-fixes reports. A change to an existing case makes a `v2` directory.
+`testdata/v1/validation.json` fixes validation. A change to an existing case makes a `v2`
+directory.
 
 ## Not yet
 
@@ -59,9 +60,3 @@ library, and the others stay off until they show equivalent behavior. No engine 
 events yet, and exec cannot kill a command that outlives its timeout inside the container.
 The Apple Container engine passes the conformance and secret tests against container 1.2.0
 on Apple silicon, but CI cannot run it, so those tests run only on a Mac.
-
-## Releasing `oci/sandboxreport`
-
-Its `go.mod` replaces the parent module with `../..` until a workload release contains the
-`oci` packages. Tag the parent first, then require that version, drop the `replace`, and tag
-`oci/sandboxreport/vX.Y.Z`.
