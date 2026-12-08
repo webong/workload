@@ -129,6 +129,10 @@ container into a report of ext's sandbox contract; a request never makes a class
 enforced. It is a separate module (`github.com/webong/workload/oci/sandboxreport`) because
 it requires `github.com/webong/ext/src/cto` and Go 1.26; the root module does not.
 
+```sh
+go get github.com/webong/workload/oci/sandboxreport@v0.1.0
+```
+
 The Docker driver runs on this library. Its containers set `no-new-privileges`, and the
 values of `DockerDriverConfig.EnvironmentFile` reach the container through the CLI's
 environment rather than its arguments.

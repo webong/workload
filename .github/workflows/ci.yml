@@ -86,6 +86,13 @@ jobs:
       - name: Test with race detector
         run: go test -race -count=1 -timeout=3m ./...
 
+      # go.mod requires a released workload; also test against this checkout's oci packages,
+      # so a change there that breaks this module fails before it is released.
+      - name: Test against this checkout
+        run: |
+          (cd "$RUNNER_TEMP" && go work init "$GITHUB_WORKSPACE/oci/sandboxreport" "$GITHUB_WORKSPACE")
+          GOWORK="$RUNNER_TEMP/go.work" go test -race -count=1 -timeout=3m ./...
+
   podman:
     # The runner image ships rootless Podman; the engine's real tests must run, not skip.
     name: Real Podman engine

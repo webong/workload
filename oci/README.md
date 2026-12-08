@@ -62,6 +62,6 @@ on Apple silicon, but CI cannot run it, so those tests run only on a Mac.
 
 ## Releasing `oci/sandboxreport`
 
-Its `go.mod` replaces the parent module with `../..` until a workload release contains the
-`oci` packages. Tag the parent first, then require that version, drop the `replace`, and tag
-`oci/sandboxreport/vX.Y.Z`.
+Its `go.mod` requires a released workload, so CI also tests it against the checkout through a
+temporary Go workspace. When it needs `oci` changes that are not released yet, tag workload
+first, then require that version and tag `oci/sandboxreport/vX.Y.Z`.

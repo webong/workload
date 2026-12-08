@@ -1,2 +1,4 @@
 github.com/webong/ext/src/cto v0.1.0 h1:cAVDZcUAdXbRabAtq77vtnx3dHkf+Ij6tuhwoUkMuMY=
 github.com/webong/ext/src/cto v0.1.0/go.mod h1:h44EygUOEQ3EShXWCtqVfWmzlS0VfZ3rkmDmfmKOFgw=
+github.com/webong/workload v0.3.0 h1:wSgcbZTD3oXF4qNQg20OmIFHbVHwhLuyjNB/IrcLTL4=
+github.com/webong/workload v0.3.0/go.mod h1:lC/bADOvSWVFF6YFmbyTlmE5SVPn8qTafFx+t5lG2tA=
