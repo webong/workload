@@ -11,7 +11,7 @@ Your app decides what should run and where. Workload handles running it.
 Requires Go 1.25 or newer. The Go module uses only the standard library.
 
 ```sh
-go get github.com/webong/workload@v0.3.0
+go get github.com/webong/workload@v0.3.1
 ```
 
 ## Try a complete app
