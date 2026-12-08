@@ -124,10 +124,11 @@ Container CLIs, and [`oci/ocifake`](oci/ocifake/) is an in-memory engine for tes
 is held to the conformance suite in [`oci/ocitest`](oci/ocitest/). Only the Docker driver
 runs on the library so far; Podman and Apple Container are not yet assignment paths.
 
-[`oci/sandboxreport`](oci/sandboxreport/) turns an engine's observation and a created
-container into a report of ext's sandbox contract; a request never makes a class
-enforced. It is a separate module (`github.com/webong/workload/oci/sandboxreport`) because
-it requires `github.com/webong/ext/src/cto` and Go 1.26; the root module does not.
+`oci.EnforcementFor` states what an engine enforces for one launch: its boundary and, for
+each sandbox class, whether it is enforced, checked against the container the engine
+created. A request never makes a class enforced. Apps that report against Ext's sandbox
+contract apply their policy to it; [the sandbox report guide](docs/sandbox-report.md) shows
+how.
 
 The Docker driver runs on this library. Its containers set `no-new-privileges`, and the
 values of `DockerDriverConfig.EnvironmentFile` reach the container through the CLI's
@@ -185,9 +186,8 @@ CI runs builds, formatting checks, vet, and race tests on Linux and macOS with
 Go 1.25 and the latest stable Go version. It also tests against real Docker and
 Kubernetes environments.
 
-Tests that need only a Docker daemon (the `oci/docker` conformance suite, the restart
-tests in `integration/`, and the sandbox report test, run from `oci/sandboxreport` with
-Go 1.26) run whenever `docker` reaches a daemon and
+Tests that need only a Docker daemon (the `oci/docker` tests and the restart tests in
+`integration/`) run whenever `docker` reaches a daemon and
 can pull `busybox`, and skip otherwise. `WORKLOAD_TEST_DOCKER_BINARY` selects another CLI.
 In the same way, the `oci/podman` tests run when `podman info` answers
 (`WORKLOAD_TEST_PODMAN_BINARY`, `WORKLOAD_TEST_PODMAN_CONNECTION`; CI runs them on Linux),

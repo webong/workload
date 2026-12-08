@@ -47,5 +47,6 @@ _Avoid_: choosing an engine by its name
 **Capability**: A feature an engine declares. Shared code selects engines and refuses
 launch options by capability.
 
-**Sandbox report**: What a launch actually enforces, built from the engine's observation and
-the created container, never from what the launch requested.
+**Launch enforcement**: What a launch actually enforces (`oci.EnforcementFor`), built from
+the engine's observation and the created container, never from what the launch requested.
+Applying a policy to it is the consuming app's job.

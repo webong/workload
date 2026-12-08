@@ -7,15 +7,15 @@
 // caller-supplied labels, secrets only through opaque references that the engine resolves
 // at launch, and placement, approvals and routing stay with the caller.
 //
-// Engines (Docker, and later Podman and Apple Container) live in their own packages and
+// Engines (Docker, Podman and Apple Container) live in their own packages and
 // declare what they support through Observation.Capabilities. Shared code selects an
 // engine by declared capability (Select) and never by its name. Network, volume, stats and
 // events are optional capabilities with their own interfaces; asking an engine for one it
 // does not declare returns an error whose code is CodeUnsupported.
 //
-// What an engine actually enforces for a launch is reported per sandbox class in
-// Observation.Enforcement; package oci/sandboxreport turns that into a report of the ext
-// sandbox contract. A request never makes a class enforced.
+// What an engine actually enforces is reported per sandbox class in
+// Observation.Enforcement, and EnforcementFor narrows it to one launch and the container
+// it created. A request never makes a class enforced.
 package oci
 
 import (

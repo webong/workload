@@ -301,3 +301,37 @@ func TestDockerSecretReachesOnlyTheContainer(t *testing.T) {
 		t.Fatalf("stats: %+v %v", stats, err)
 	}
 }
+
+// A real created container shows the limits it was asked for, so they stay enforced.
+func TestDockerCreatedContainerShowsItsLimits(t *testing.T) {
+	cfg := requireDocker(t)
+	e := docker.New(cfg)
+	ctx := t.Context()
+	obs, err := e.Observe(ctx, oci.ObserveRequest{})
+	if err != nil || !obs.Available {
+		t.Fatalf("observe: %+v %v", obs, err)
+	}
+	if _, err := e.Pull(ctx, oci.PullRequest{Image: conformanceImage()}); err != nil {
+		t.Fatal(err)
+	}
+	spec := oci.ContainerSpec{Name: ocitest.UniqueName(), Image: conformanceImage(), Entrypoint: []string{"sleep"}, Command: []string{"60"},
+		Labels: ocitest.UniqueLabels(), Network: "none", ReadOnly: true, Resources: oci.Resources{MemoryBytes: 32 << 20, PIDs: 16}}
+	created, err := e.Create(ctx, oci.CreateRequest{Spec: spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = e.Remove(context.Background(), oci.RemoveRequest{ID: created.ID, Force: true}) })
+	got, err := e.Inspect(ctx, oci.InspectRequest{ID: created.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enf, err := oci.EnforcementFor(obs, spec, &got.Container)
+	if err != nil || enf.Boundary != obs.Boundary {
+		t.Fatalf("enforcement %+v %v", enf, err)
+	}
+	for _, class := range []string{"network.none", "resources.memoryBytes", "resources.pids", "process"} {
+		if want := obs.Enforcement[class].Enforced || class == "process"; enf.Classes[class].Enforced != want {
+			t.Errorf("%s: enforced %v, engine says %v", class, enf.Classes[class].Enforced, want)
+		}
+	}
+}
