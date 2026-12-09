@@ -25,6 +25,8 @@ type ReconcilerConfig struct {
 	PollInterval      time.Duration
 	StopTimeout       time.Duration
 	StartTimeout      time.Duration
+	// Restart decides whether a failed assignment is relaunched. Nil relaunches at once.
+	Restart RestartPolicy
 }
 
 type managedProcess struct {
@@ -32,6 +34,10 @@ type managedProcess struct {
 	spec       Spec
 	process    Process
 	stopping   bool
+	// failure is why the instance failed (a Failure reason), once it has; failErr is
+	// the error that came with it.
+	failure string
+	failErr error
 }
 
 type Reconciler struct {
@@ -47,6 +53,7 @@ type Reconciler struct {
 	processes      map[string]*managedProcess
 	failures       map[string]string
 	lastAssignment time.Time
+	restarts       restarts
 }
 
 func NewReconciler(config ReconcilerConfig, control ControlPlane, driver Starter, router Endpoints, logger Logger) (*Reconciler, error) {
@@ -71,6 +78,7 @@ func NewReconciler(config ReconcilerConfig, control ControlPlane, driver Starter
 		logger:    logger,
 		processes: make(map[string]*managedProcess),
 		failures:  make(map[string]string),
+		restarts:  newRestarts(config.Restart),
 	}, nil
 }
 
@@ -102,6 +110,7 @@ func (r *Reconciler) Run(ctx context.Context) error {
 				}
 			}
 		}
+		wait = r.nextRestart(wait)
 		r.stateMu.Unlock()
 		if wait < time.Millisecond {
 			wait = time.Millisecond
@@ -163,6 +172,7 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 		}
 		seen[spec.AssignmentID] = true
 	}
+	r.forgetRestarts(specifications, r.takeResumed())
 	// Stopped assignments have no runtime resource in the desired snapshot.
 	running := make([]Spec, 0, len(specifications))
 	for _, spec := range specifications {
@@ -214,6 +224,9 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 		managed := r.processes[id]
 		select {
 		case <-managed.process.Done():
+			if !managed.stopping && managed.failure == "" {
+				managed.failure, managed.failErr = FailureExited, managed.process.Err()
+			}
 			// Even after observed exit, remove the owned runtime resource. A failed
 			// cleanup is retained and retried rather than forgetting the handle.
 			if !r.stop(managed) {
@@ -222,12 +235,16 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 			r.withdraw(managed.spec.ID, managed.instanceID)
 			r.reportWithinLease(ctx, managed, "failed", managed.process.Err())
 			delete(r.processes, id)
+			r.failed(managed)
 			continue
 		default:
 		}
 
 		if h, ok := managed.process.(interface{ Health() error }); ok {
 			if err := h.Health(); err != nil {
+				if !managed.stopping && managed.failure == "" {
+					managed.failure, managed.failErr = FailureUnhealthy, err
+				}
 				managed.stopping = true
 				r.report(ctx, managed, "unhealthy", err)
 			}
@@ -239,12 +256,16 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 		if managed.stopping || !exists || !sameExecution(desired, managed.spec) {
 			if r.stop(managed) {
 				delete(r.processes, id)
+				r.failed(managed)
 			}
 		}
 	}
 
 	for _, spec := range specifications {
 		if _, exists := r.processes[spec.AssignmentID]; exists {
+			continue
+		}
+		if !r.mayStart(ctx, spec) {
 			continue
 		}
 		if _, startErr := r.start(ctx, spec); startErr != nil {
@@ -280,13 +301,16 @@ func (r *Reconciler) start(ctx context.Context, spec Spec) (*managedProcess, err
 	// Start may return a handle together with an error when a resource was created
 	// but readiness/cleanup could not be confirmed. Never lose that ownership.
 	if process != nil && err != nil {
-		managed := &managedProcess{instanceID: instanceID, spec: spec, process: process, stopping: true}
+		managed := &managedProcess{instanceID: instanceID, spec: spec, process: process, stopping: true, failure: FailureStart, failErr: err}
 		r.processes[instanceID] = managed
 		r.report(ctx, managed, "failed", err)
 		return managed, err
 	}
 	if err != nil {
 		r.failures[instanceID] = instanceID
+		if ctx.Err() == nil {
+			r.restarts.undecided[instanceID] = Failure{Spec: spec, Reason: FailureStart, Err: err}
+		}
 		report := InstanceReport{
 			AssignmentID: instanceID, WorkloadID: spec.ID,
 			NodeID:   r.config.NodeID,
@@ -454,6 +478,7 @@ func (r *Reconciler) expireIndividualLeases() {
 		if p.stopping || (!p.spec.LeaseUntil.IsZero() && !time.Now().Before(p.spec.LeaseUntil)) {
 			if r.stop(p) {
 				delete(r.processes, id)
+				r.failed(p)
 			}
 		}
 	}

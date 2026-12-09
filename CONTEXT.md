@@ -36,6 +36,11 @@ _Avoid_: proof of termination
 endpoints.
 _Avoid_: durable desired state
 
+**Restart decision**: The host's answer, through `Options.Restart`, to a failed
+instance: relaunch now, ask again later, or hold until resumed. Asked only after
+cleanup is confirmed.
+_Avoid_: workload owning retry budgets or backoff
+
 **Fencing**: A host-provided mechanism that prevents an old controller or workload
 from acting after ownership changes.
 _Avoid_: lease expiry

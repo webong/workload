@@ -100,7 +100,7 @@ The choice and verification of that mechanism belong to the consumer.
 
 ## Observations and termination
 
-Observations distinguish starting, running, stopping, stopped and failure states.
+Observations distinguish starting, running, stopping, stopped, held and failure states.
 `Manager.Status` returns copied observations; only running observations advertise
 ready endpoints. A foreground worker may be running without any listeners.
 Stored observations are not a durable acceptance or exactly-once delivery record.
@@ -109,6 +109,32 @@ Stored observations are not a durable acceptance or exactly-once delivery record
 when cleanup is uncertain, the runtime retains the handle and reports the failure.
 A failed or stop-failed report is not a stopped acknowledgement. A control plane
 must not use it to justify unsafe reassignment or advertise an old endpoint.
+
+## Restart decisions
+
+By default a failed instance is relaunched at once. A host that owns its restart
+policy sets `Options.Restart` (or `ReconcilerConfig.Restart`). Workload calls it with
+a `Failure` naming the assignment, the reason (`exited`, `unhealthy` or `start`), the
+error, and how many times this execution has failed on this node since it first
+started or was last resumed.
+
+- The policy is called only after the failed instance's endpoints are withdrawn and
+  its cleanup is confirmed, or after a start failed. While a stop is unconfirmed the
+  handle is retained, reported as `stop-failed`, and never replaced.
+- `RestartPermit` relaunches. `RestartDefer` asks again after `RetryAfter`.
+  `RestartDeny`, or any unknown answer, holds the assignment.
+- A held assignment is reported as `held` with no endpoints. It owns no runtime
+  resource; it is not a stopped acknowledgement of a desired-stopped assignment.
+- A hold ends with `Manager.Resume` (or `Reconciler.Resume`), a new execution
+  (another revision or configuration), or the assignment leaving the snapshot or
+  becoming desired-stopped. A lease renewal or lapse does not end it.
+- Lease expiry still stops instances regardless of the policy, and a permitted
+  relaunch still needs a live lease.
+
+The policy is called serially during reconciliation and must return promptly; its
+context ends after the stop timeout. Decisions live in memory: a new controller
+starts without holds, so a host that needs a hold to survive restarts must keep it
+in its own state and withhold the assignment, or deny again on the first failure.
 
 On host shutdown, cancel `Run` or call `Shutdown` and inspect the returned error.
 Release upstream ownership only after confirmed cleanup or independent fencing.

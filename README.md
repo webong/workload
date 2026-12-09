@@ -81,8 +81,39 @@ out requests that it stop; an empty list requests that everything stop. If your
 app fails to fetch its settings, keep the previous list and its existing deadlines
 instead of sending an empty list.
 
-Workload is for long-running servers and workers. It restarts an assigned process
-even if that process exits successfully. It is not a queue for one-time jobs.
+Workload is for long-running servers and workers. By default it restarts an assigned
+process even if that process exits successfully. It is not a queue for one-time jobs.
+
+### Decide restarts in your app
+
+If your app has its own restart policy, such as a retry budget, backoff or
+quarantine, set `Options.Restart`. Workload calls it whenever an instance exits,
+reports itself unhealthy or fails to start, and the answer decides what happens next:
+
+```go
+m, err := workload.NewManager(workload.Options{
+	// ...
+	Restart: func(ctx context.Context, f workload.Failure) workload.RestartDecision {
+		switch {
+		case f.Failures > 5:
+			return workload.RestartDecision{Action: workload.RestartDeny}
+		case f.Failures > 1:
+			return workload.RestartDecision{Action: workload.RestartDefer, RetryAfter: 30 * time.Second}
+		}
+		return workload.RestartDecision{Action: workload.RestartPermit}
+	},
+})
+```
+
+- `RestartPermit` relaunches now.
+- `RestartDefer` waits `RetryAfter`, then asks again.
+- `RestartDeny` holds the assignment until you call `manager.Resume(id)`, change its
+  revision or settings, or remove it.
+
+A held assignment reports the state `held`, with no endpoints. Workload asks only
+after the failed instance is withdrawn and its cleanup is confirmed, so no decision
+can start a second instance while the first one's termination is uncertain. Renewing
+the lease does not release a hold. Without `Restart`, workload relaunches at once.
 
 ## Choose how to run processes
 

@@ -22,6 +22,9 @@ type Options struct {
 	Drivers                                 map[string]Driver
 	PollInterval, StartTimeout, StopTimeout time.Duration
 	Logger                                  Logger
+	// Restart decides whether an assignment is relaunched after its instance exits,
+	// becomes unhealthy or fails to start. Nil relaunches at once, as before.
+	Restart RestartPolicy
 }
 
 // Manager accepts explicit leased snapshots independently of a control-plane
@@ -58,7 +61,7 @@ func NewManager(o Options) (*Manager, error) {
 		names = append(names, k)
 	}
 	sort.Strings(names)
-	r, err := NewReconciler(ReconcilerConfig{NodeID: o.NodeID, Drivers: names, PollInterval: o.PollInterval, StartTimeout: o.StartTimeout, StopTimeout: o.StopTimeout, CoordinationLease: o.StartTimeout}, managerControl{m}, registry, DiscardEndpoints{}, o.Logger)
+	r, err := NewReconciler(ReconcilerConfig{NodeID: o.NodeID, Drivers: names, PollInterval: o.PollInterval, StartTimeout: o.StartTimeout, StopTimeout: o.StopTimeout, CoordinationLease: o.StartTimeout, Restart: o.Restart}, managerControl{m}, registry, DiscardEndpoints{}, o.Logger)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +97,23 @@ func (m *Manager) Apply(ctx context.Context, s Snapshot) error {
 	}
 	m.desired = s
 	m.hasSnapshot = true
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// Resume releases an assignment that the RestartPolicy deferred or denied, so it
+// starts on the next reconciliation pass, and resets its failure count. It does
+// nothing for an assignment that is not held.
+func (m *Manager) Resume(assignmentID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return ErrClosed
+	}
+	m.reconciler.Resume(assignmentID)
 	select {
 	case m.wake <- struct{}{}:
 	default:
