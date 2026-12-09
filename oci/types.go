@@ -412,8 +412,19 @@ type StatsResult struct {
 	PIDs             int64   `json:"pids"`
 }
 
+// The events bounds.
+const (
+	DefaultEventLimit = 1000
+	MaxEventLimit     = MaxLogTail
+)
+
 // EventsRequest reads the events of containers carrying every label in [Since, Until).
-// Until is required so the call is bounded.
+// Until is required so the call is bounded; a window that ends in the future waits for
+// it. At most Limit events are returned, the earliest first; zero means
+// DefaultEventLimit.
+//
+// Events are observations. A missing event proves nothing, and an exit, kill or stop
+// event is not confirmation that a container stopped: only an inspection confirms that.
 type EventsRequest struct {
 	Version string            `json:"version,omitempty"`
 	Labels  map[string]string `json:"labels"`
@@ -422,16 +433,33 @@ type EventsRequest struct {
 	Limit   int               `json:"limit,omitempty"`
 }
 
+// The normalized event actions. Engines map their own actions onto these, keep the
+// engine's action in Event.Raw, and leave out every other kind of event (exec, attach,
+// mount, health and the like).
+const (
+	EventCreate  = "create"
+	EventStart   = "start"
+	EventExit    = "exit" // the main process ended (Docker "die", Podman "died")
+	EventKill    = "kill" // a signal was sent; the container may still be running
+	EventOOM     = "oom"
+	EventStop    = "stop"    // a stop request finished
+	EventDestroy = "destroy" // the container was removed (Podman "remove")
+)
+
 // Event is one container event.
 type Event struct {
 	ID     string    `json:"id"`
+	Name   string    `json:"name,omitempty"`
 	Action string    `json:"action"`
+	Raw    string    `json:"raw,omitempty"` // the engine's own action
 	Time   time.Time `json:"time"`
+	// ExitCode is the main process's exit code on an exit event, when the engine reports it.
+	ExitCode *int `json:"exitCode,omitempty"`
 }
 
-// EventsResult is the bounded list.
+// EventsResult is the bounded list, in time order.
 type EventsResult struct {
 	Version   string  `json:"version"`
 	Events    []Event `json:"events"`
-	Truncated bool    `json:"truncated,omitempty"`
+	Truncated bool    `json:"truncated,omitempty"` // more events matched than were returned
 }

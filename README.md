@@ -151,6 +151,8 @@ An exec that outlives its timeout is terminated inside the container where the e
 declares `container.exec.terminate`; its `canceled` error matches `oci.ErrExecTerminated`
 only when the engine confirmed that none of the command's processes remain, and otherwise
 says the command may still be running.
+Docker and Podman provide bounded, label-filtered container events, normalized to a small
+set of actions. Events are observations: a stop is still confirmed only by inspection.
 
 Engines live in their own packages and are chosen by the capabilities they declare
 (`oci.Select`), never by name. [`oci/docker`](oci/docker/), [`oci/podman`](oci/podman/)

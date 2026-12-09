@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -69,7 +70,7 @@ func TestObservationReportsWhatTheDaemonProvides(t *testing.T) {
 	if !obs.Available || obs.Boundary != "container" || obs.Arch != "arm64" || obs.OS != "linux" || obs.Rootless {
 		t.Fatalf("observation: %+v", obs)
 	}
-	if !obs.Has(oci.CapMemoryLimit, oci.CapStats, oci.CapNetwork, oci.CapVolume) || obs.Has(oci.CapEvents) {
+	if !obs.Has(oci.CapMemoryLimit, oci.CapStats, oci.CapNetwork, oci.CapVolume, oci.CapEvents) {
 		t.Fatalf("capabilities: %v", obs.Capabilities)
 	}
 	if obs.Enforcement["process"].Enforced || !obs.Enforcement["resources.memoryBytes"].Enforced || obs.Enforcement["network.proxy"].Enforced {
@@ -290,9 +291,6 @@ func TestDockerSecretReachesOnlyTheContainer(t *testing.T) {
 	if err != nil || !got.Container.Matches(spec) || got.Container.EnvDigests["TOKEN"] != oci.EnvDigest("value-from-resolver") {
 		t.Fatalf("inspect: %+v %v", got, err)
 	}
-	if _, err := oci.Events(ctx, e, oci.EventsRequest{Labels: spec.Labels, Since: time.Now().Add(-time.Minute), Until: time.Now()}); !oci.IsUnsupported(err) {
-		t.Fatalf("events are not declared by the Docker engine: %v", err)
-	}
 	began := time.Now()
 	_, err = e.Exec(ctx, oci.ExecRequest{ID: created.ID, Command: []string{"sleep", "30"}, Timeout: 300 * time.Millisecond})
 	if oci.CodeOf(err) != oci.CodeCanceled || time.Since(began) > 10*time.Second {
@@ -375,5 +373,59 @@ func TestExecPastItsTimeoutTerminatesTheCommand(t *testing.T) {
 	_, err = e.Exec(t.Context(), oci.ExecRequest{ID: "c1", User: "1000", Command: []string{"sleep", "30"}, Timeout: 50 * time.Millisecond})
 	if oci.CodeOf(err) != oci.CodeCanceled || errors.Is(err, oci.ErrExecTerminated) || !strings.Contains(err.Error(), "may still be running") {
 		t.Fatalf("an image without a shell: %v", err)
+	}
+}
+
+func TestEventsAreBoundedNormalizedAndLabeled(t *testing.T) {
+	since := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	until := since.Add(time.Minute)
+	at := func(sec int) string {
+		return strconv.FormatInt(since.Add(time.Duration(sec)*time.Second).UnixNano(), 10)
+	}
+	ev := func(id, action string, sec int, attrs string) string {
+		return `{"status":"` + action + `","id":"` + id + `","Type":"container","Action":"` + action + `","Actor":{"ID":"` + id +
+			`","Attributes":{` + attrs + `}},"scope":"local","time":0,"timeNano":` + at(sec) + `}`
+	}
+	lines := strings.Join([]string{
+		ev("c1", "create", 1, `"name":"a","run":"x"`),
+		ev("c1", "attach", 2, `"name":"a","run":"x"`),
+		ev("c1", "start", 3, `"name":"a","run":"x"`),
+		ev("c1", "exec_start: sh -c true", 3, `"name":"a","run":"x"`),
+		ev("c1", "die", 4, `"name":"a","run":"x","exitCode":"143"`),
+		ev("c2", "start", 4, `"name":"b","run":"y"`),
+		ev("c1", "stop", 5, `"name":"a","run":"x"`),
+		ev("c1", "destroy", 6, `"name":"a","run":"x"`),
+		ev("c1", "start", 120, `"name":"a","run":"x"`),
+		`{"Type":"network","Action":"connect","Actor":{"ID":"n1"},"timeNano":` + at(2) + `}`,
+	}, "\n")
+	r := newScripted(infoJSON(true, "runc", false))
+	r.answers["events"] = docker.Result{Stdout: []byte(lines)}
+	e := docker.New(docker.Config{Runner: r, Context: "ctx-a"})
+	res, err := oci.Events(t.Context(), e, oci.EventsRequest{Labels: map[string]string{"run": "x"}, Since: since, Until: until})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range res.Events {
+		got = append(got, ev.ID+":"+ev.Action)
+	}
+	if strings.Join(got, " ") != "c1:create c1:start c1:exit c1:stop c1:destroy" || res.Truncated {
+		t.Fatalf("events: %v %+v", got, res)
+	}
+	if ex := res.Events[2]; ex.Raw != "die" || ex.Name != "a" || ex.ExitCode == nil || *ex.ExitCode != 143 || !ex.Time.Equal(since.Add(4*time.Second)) {
+		t.Fatalf("exit event: %+v", ex)
+	}
+	args := strings.Join(r.calls[len(r.calls)-1].Args, " ")
+	if !strings.Contains(args, "events --since 1796810400.000000000 --until 1796810460.000000000 --filter type=container --filter label=run=x --format {{json .}}") {
+		t.Fatalf("events arguments: %s", args)
+	}
+	r.answers["events"] = docker.Result{Stdout: []byte(lines[:len(lines)-20]), Truncated: true}
+	res, err = oci.Events(t.Context(), e, oci.EventsRequest{Labels: map[string]string{"run": "x"}, Since: since, Until: until})
+	if err != nil || !res.Truncated || len(res.Events) != 5 {
+		t.Fatalf("events from cut-off output: %+v %v", res, err)
+	}
+	res, err = oci.Events(t.Context(), e, oci.EventsRequest{Labels: map[string]string{"run": "x"}, Since: since, Until: until, Limit: 2})
+	if err != nil || len(res.Events) != 2 || !res.Truncated {
+		t.Fatalf("limited events: %+v %v", res, err)
 	}
 }

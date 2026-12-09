@@ -52,6 +52,7 @@ var (
 	_ oci.NetworkEngine = (*Engine)(nil)
 	_ oci.VolumeEngine  = (*Engine)(nil)
 	_ oci.StatsEngine   = (*Engine)(nil)
+	_ oci.EventsEngine  = (*Engine)(nil)
 )
 
 // New returns a Docker engine.
@@ -216,6 +217,7 @@ func describe(obs oci.Observation, v versionInfo, info systemInfo) oci.Observati
 		oci.CapImagePull, oci.CapImageBuild, oci.CapContainer, oci.CapLogs, oci.CapExec, oci.CapExecTerminate, oci.CapPortPublish,
 		oci.CapMountBind, oci.CapMountVolume, oci.CapMountTmpfs, oci.CapDevices, oci.CapNetworkNone, oci.CapNetworkNamed,
 		oci.CapReadOnlyRootFS, oci.CapNoNewPrivileges, oci.CapSecretEnv, oci.CapNetwork, oci.CapVolume, oci.CapStats,
+		oci.CapEvents,
 	}
 	limitReason := "unsupported"
 	if obs.Rootless {
@@ -719,6 +721,69 @@ func (e *Engine) Stats(ctx context.Context, r oci.StatsRequest) (oci.StatsResult
 	res.MemoryLimitBytes = cli.ParseSize(limit)
 	res.PIDs, _ = strconv.ParseInt(strings.TrimSpace(raw.PIDs), 10, 64)
 	return res, nil
+}
+
+// Events implements oci.EventsEngine with "docker events" over the request's window,
+// which returns when Until has passed.
+func (e *Engine) Events(ctx context.Context, r oci.EventsRequest) (oci.EventsResult, error) {
+	if err := r.Validate(); err != nil {
+		return oci.EventsResult{}, err
+	}
+	r = r.Normalize()
+	args := []string{"events", "--since", cli.UnixArg(r.Since), "--until", cli.UnixArg(r.Until), "--filter", "type=container"}
+	for _, k := range cli.SortedKeys(r.Labels) {
+		args = append(args, "--filter", "label="+k+"="+r.Labels[k])
+	}
+	out, err := e.run(ctx, oci.OpEvents, Command{Args: append(args, "--format", "{{json .}}"), MaxOutput: cli.EventsMaxOutput(r)})
+	if err != nil {
+		return oci.EventsResult{}, err
+	}
+	var events []cli.LabeledEvent
+	for _, line := range cli.EventLines(out) {
+		var raw struct {
+			Type     string `json:"Type"`
+			Action   string `json:"Action"`
+			Time     int64  `json:"time"`
+			TimeNano int64  `json:"timeNano"`
+			Actor    struct {
+				ID         string            `json:"ID"`
+				Attributes map[string]string `json:"Attributes"`
+			} `json:"Actor"`
+		}
+		if json.Unmarshal(line, &raw) != nil || raw.Type != "container" || raw.Actor.ID == "" {
+			continue
+		}
+		ev := oci.Event{ID: raw.Actor.ID, Name: raw.Actor.Attributes["name"], Raw: raw.Action, Action: eventAction(raw.Action), Time: time.Unix(0, raw.TimeNano).UTC()}
+		if raw.TimeNano == 0 {
+			ev.Time = time.Unix(raw.Time, 0).UTC()
+		}
+		if ev.Action == oci.EventExit {
+			ev.ExitCode = cli.ExitCode(raw.Actor.Attributes["exitCode"])
+		}
+		events = append(events, cli.LabeledEvent{Event: ev, Labels: raw.Actor.Attributes})
+	}
+	return cli.EventsResult(r, events, out.Truncated), nil
+}
+
+// eventAction maps a Docker action onto the normalized set, or "" to leave it out.
+func eventAction(action string) string {
+	switch action {
+	case "create":
+		return oci.EventCreate
+	case "start":
+		return oci.EventStart
+	case "die":
+		return oci.EventExit
+	case "kill":
+		return oci.EventKill
+	case "oom":
+		return oci.EventOOM
+	case "stop":
+		return oci.EventStop
+	case "destroy":
+		return oci.EventDestroy
+	}
+	return ""
 }
 
 // ---- inspect projection ----
