@@ -158,8 +158,7 @@ Engines live in their own packages and are chosen by the capabilities they decla
 (`oci.Select`), never by name. [`oci/docker`](oci/docker/), [`oci/podman`](oci/podman/)
 and [`oci/applecontainer`](oci/applecontainer/) drive the Docker, Podman and Apple
 Container CLIs, and [`oci/ocifake`](oci/ocifake/) is an in-memory engine for tests. Each
-is held to the conformance suite in [`oci/ocitest`](oci/ocitest/). Only the Docker driver
-runs on the library so far; Podman and Apple Container are not yet assignment paths.
+is held to the conformance suite in [`oci/ocitest`](oci/ocitest/).
 
 `oci.EnforcementFor` states what an engine enforces for one launch: its boundary and, for
 each sandbox class, whether it is enforced, checked against the container the engine
@@ -170,6 +169,31 @@ how.
 The Docker driver runs on this library. Its containers set `no-new-privileges`, and the
 values of `DockerDriverConfig.EnvironmentFile` reach the container through the CLI's
 environment rather than its arguments.
+
+`EngineDriver` runs assignments on any of these engines, with the same leases, adoption,
+readiness, relaunch and confirmed stop:
+
+```go
+engine := podman.New(podman.Config{})
+driver, err := workload.NewEngineDriver(workload.EngineDriverConfig{
+	Engine: engine, Driver: workload.DriverPodman,
+	NodeID: "node-a", PublishHost: "127.0.0.1",
+	StartTimeout: time.Minute, StopTimeout: 30 * time.Second,
+})
+// Options{Drivers: map[string]workload.Driver{workload.DriverPodman: driver}, ...}
+```
+
+`Driver` is the `Spec.Driver` it serves (`DriverPodman`, `DriverAppleContainer`, or a name
+you choose); definitions see it in `Placement.Driver`. A launch option the engine does
+not declare, such as a PID limit on Apple Container, fails the start as `unsupported`
+before anything is created. Apple Container reports no PID, so `Process.PID` is 0 there.
+To use an `EnvironmentFile`, give the engine `workload.EnvironmentFileSecrets(path)` as
+its secret resolver.
+
+`DockerDriver` and `DriverDocker` are unchanged, and containers they started are adopted
+as before. An `EngineDriver` uses the same container names and ownership labels but its
+own fingerprint, so pointing one at a `DockerDriver`'s containers replaces each container
+once rather than adopting it; it never runs two for one assignment.
 
 ## Keep control in your app
 

@@ -77,6 +77,11 @@ jobs:
           WORKLOAD_TEST_REQUIRE_PODMAN: '1'
         run: go test -race -count=1 -timeout=10m -v -run 'Podman' ./oci/podman/
 
+      - name: Restart assignments on real Podman
+        env:
+          WORKLOAD_TEST_REQUIRE_PODMAN: '1'
+        run: go test -race -count=1 -timeout=10m -v -run '^TestEngine.*/podman$' ./integration/
+
   integration:
     name: Real ${{ matrix.runtime }} integration
     runs-on: ubuntu-24.04
