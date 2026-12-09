@@ -213,7 +213,7 @@ func describe(obs oci.Observation, v versionInfo, info systemInfo) oci.Observati
 		obs.Boundary = "kernel"
 	}
 	obs.Capabilities = []oci.Capability{
-		oci.CapImagePull, oci.CapImageBuild, oci.CapContainer, oci.CapLogs, oci.CapExec, oci.CapPortPublish,
+		oci.CapImagePull, oci.CapImageBuild, oci.CapContainer, oci.CapLogs, oci.CapExec, oci.CapExecTerminate, oci.CapPortPublish,
 		oci.CapMountBind, oci.CapMountVolume, oci.CapMountTmpfs, oci.CapDevices, oci.CapNetworkNone, oci.CapNetworkNamed,
 		oci.CapReadOnlyRootFS, oci.CapNoNewPrivileges, oci.CapSecretEnv, oci.CapNetwork, oci.CapVolume, oci.CapStats,
 	}
@@ -554,8 +554,11 @@ func (e *Engine) Logs(ctx context.Context, r oci.LogsRequest) (oci.LogsResult, e
 	return oci.LogsResult{Version: oci.Version, Data: out.Stdout, Truncated: out.Truncated}, nil
 }
 
-// Exec implements oci.Engine. When the timeout ends the CLI is stopped; Docker gives no way
-// to kill the process inside the container from here, which the error states.
+// Exec implements oci.Engine. When the timeout or ctx ends while the command runs, the CLI
+// is stopped and the command's processes, marked through their environment, are
+// terminated inside the container by a second exec, which needs a POSIX shell, grep and
+// kill in the image. The error matches oci.ErrExecTerminated only when that exec confirmed
+// that none remain; otherwise it says the command may still be running.
 func (e *Engine) Exec(ctx context.Context, r oci.ExecRequest) (oci.ExecResult, error) {
 	if err := r.Validate(); err != nil {
 		return oci.ExecResult{}, err
@@ -578,6 +581,8 @@ func (e *Engine) Exec(ctx context.Context, r oci.ExecRequest) (oci.ExecResult, e
 	for _, v := range r.Environment {
 		args = append(args, "--env", v.Name+"="+v.Value)
 	}
+	marker := cli.NewExecMarker()
+	args = append(args, "--env", cli.ExecMarker(marker))
 	args = append(append(args, c.ID), r.Command...)
 	execCtx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
@@ -586,7 +591,7 @@ func (e *Engine) Exec(ctx context.Context, r oci.ExecRequest) (oci.ExecResult, e
 	}
 	res, err := e.cfg.Runner.Run(execCtx, Command{Binary: e.cfg.Binary, Args: e.prefixed(args), MaxOutput: r.MaxBytes})
 	if ctxErr := execCtx.Err(); ctxErr != nil {
-		return oci.ExecResult{}, &oci.Error{Code: oci.CodeCanceled, Op: oci.OpExec, Msg: "the command may still be running in the container", Err: ctxErr}
+		return oci.ExecResult{}, e.terminate(ctx, c.ID, r.User, marker, ctxErr)
 	}
 	if err != nil {
 		return oci.ExecResult{}, &oci.Error{Code: oci.CodeUnavailable, Op: oci.OpExec, Err: err}
@@ -595,6 +600,17 @@ func (e *Engine) Exec(ctx context.Context, r oci.ExecRequest) (oci.ExecResult, e
 		return oci.ExecResult{}, classify(oci.OpExec, res)
 	}
 	return oci.ExecResult{Version: oci.Version, ExitCode: res.ExitCode, Stdout: res.Stdout, Stderr: res.Stderr, Truncated: res.Truncated}, nil
+}
+
+// terminate kills the processes of a timed-out exec inside the container, as the exec's
+// user, and reports whether none remain.
+func (e *Engine) terminate(ctx context.Context, id, user, marker string, cause error) error {
+	args := []string{"exec"}
+	if user != "" {
+		args = append(args, "--user", user)
+	}
+	args = append(append(args, id), cli.TerminateCommand(marker)...)
+	return cli.TerminateExec(ctx, e.cfg.Runner, Command{Binary: e.cfg.Binary, Args: e.prefixed(args)}, cause)
 }
 
 func (e *Engine) prefixed(args []string) []string {
