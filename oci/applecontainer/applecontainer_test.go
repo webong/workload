@@ -140,14 +140,15 @@ func TestWhatTheToolCannotExpressIsRefusedBeforeCreating(t *testing.T) {
 		spec oci.ContainerSpec
 		code oci.Code
 	}{
-		"fractional CPU":     {oci.ContainerSpec{Resources: oci.Resources{MilliCPU: 500}}, oci.CodeUnsupported},
-		"memory below MiB":   {oci.ContainerSpec{Resources: oci.Resources{MemoryBytes: 64<<20 + 1}}, oci.CodeUnsupported},
-		"comma in a mount":   {oci.ContainerSpec{Mounts: []oci.Mount{{Type: oci.MountBind, Source: "/a,b", Target: "/d"}}}, oci.CodeUnsupported},
-		"PID limit":          {oci.ContainerSpec{Resources: oci.Resources{PIDs: 10}}, oci.CodeUnsupported},
-		"no network":         {oci.ContainerSpec{Network: "none"}, oci.CodeUnsupported},
-		"named volume":       {oci.ContainerSpec{Mounts: []oci.Mount{{Type: oci.MountVolume, Source: "cache", Target: "/c"}}}, oci.CodeUnsupported},
-		"name over 63":       {oci.ContainerSpec{Name: strings.Repeat("a", 64)}, oci.CodeInvalid},
-		"one-character name": {oci.ContainerSpec{Name: "a"}, oci.CodeInvalid},
+		"fractional CPU":       {oci.ContainerSpec{Resources: oci.Resources{MilliCPU: 500}}, oci.CodeUnsupported},
+		"memory below MiB":     {oci.ContainerSpec{Resources: oci.Resources{MemoryBytes: 256<<20 + 1}}, oci.CodeUnsupported},
+		"memory below 200 MiB": {oci.ContainerSpec{Resources: oci.Resources{MemoryBytes: 128 << 20}}, oci.CodeUnsupported},
+		"comma in a mount":     {oci.ContainerSpec{Mounts: []oci.Mount{{Type: oci.MountBind, Source: "/a,b", Target: "/d"}}}, oci.CodeUnsupported},
+		"PID limit":            {oci.ContainerSpec{Resources: oci.Resources{PIDs: 10}}, oci.CodeUnsupported},
+		"no network":           {oci.ContainerSpec{Network: "none"}, oci.CodeUnsupported},
+		"named volume":         {oci.ContainerSpec{Mounts: []oci.Mount{{Type: oci.MountVolume, Source: "cache", Target: "/c"}}}, oci.CodeUnsupported},
+		"name over 63":         {oci.ContainerSpec{Name: strings.Repeat("a", 64)}, oci.CodeInvalid},
+		"one-character name":   {oci.ContainerSpec{Name: "a"}, oci.CodeInvalid},
 	} {
 		r := newScripted()
 		spec := tc.spec

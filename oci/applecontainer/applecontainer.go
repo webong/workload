@@ -4,8 +4,8 @@
 //
 // Apple Container's conventions stay in this package: a container's name is its ID,
 // published ports need a host port (one is chosen when the launch leaves it open), CPUs
-// are whole and memory is set in MiB, bind mounts are directories shared over virtiofs,
-// and inspection reports neither a PID nor an exit status. The engine declares only what
+// are whole and memory is set in MiB (at least 200), bind mounts are directories shared
+// over virtiofs, and inspection reports neither a PID nor an exit status. The engine declares only what
 // the tool provides: no named networks, volumes, devices, PID limits, no-new-privileges,
 // stats or events, so requests for them are refused as unsupported.
 package applecontainer
@@ -74,6 +74,8 @@ const (
 	// maxNameLen is the longest container name the tool accepts.
 	maxNameLen = 63
 	mib        = 1 << 20
+	// minMemory is the least memory the tool gives a container's virtual machine.
+	minMemory = 200 * mib
 )
 
 var _ oci.Engine = (*Engine)(nil)
@@ -233,7 +235,7 @@ func describe(obs oci.Observation, status systemStatus) oci.Observation {
 		"lifecycle.snapshot.filesystem": missing, "lifecycle.snapshot.memory": missing,
 	}
 	obs.Limitations = []string{
-		"CPUs are allocated whole and memory in MiB",
+		"CPUs are allocated whole and memory in MiB, at least 200 MiB",
 		"bind mounts must be directories",
 		"inspection reports no PID or exit status",
 	}
@@ -317,6 +319,9 @@ func check(s oci.ContainerSpec) error {
 	}
 	if s.Resources.MemoryBytes%mib != 0 {
 		return &oci.Error{Code: oci.CodeUnsupported, Op: oci.OpCreate, Field: "resources.memoryBytes", Msg: "memory is allocated in MiB"}
+	}
+	if s.Resources.MemoryBytes > 0 && s.Resources.MemoryBytes < minMemory {
+		return &oci.Error{Code: oci.CodeUnsupported, Op: oci.OpCreate, Field: "resources.memoryBytes", Msg: "a memory limit below 200 MiB is not supported"}
 	}
 	for _, m := range s.Mounts {
 		// The mount syntax has no quoting.

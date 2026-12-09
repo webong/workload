@@ -40,10 +40,11 @@ tool provides.
   virtual machine (`krun`, `kata`) or gVisor reports a kernel boundary, as does Docker with
   such a runtime.
 - Apple Container declares no named networks, `network: none`, volumes, devices, PID
-  limits, no-new-privileges, stats or events. It allocates whole CPUs and memory in MiB, so
-  other values are `unsupported`. Bind mounts must be directories. A published port without
-  a host port gets a free one at create time. Inspection reports no PID or exit status,
-  logs cannot be selected by time, and a container's name is its ID.
+  limits, no-new-privileges, stats or events. It allocates whole CPUs and memory in MiB,
+  so other values, and memory below 200 MiB, are `unsupported`. Bind mounts must be
+  directories. A published port without a host port gets a free one at create time.
+  Inspection reports no PID or exit status, logs cannot be selected by time, and a
+  container's name is its ID.
 - An exec's timeout bounds the command, not only the wait for it. All three engines mark
   each exec's processes with a `WORKLOAD_OCI_EXEC` environment entry, which children
   inherit, and declare `container.exec.terminate`: when the timeout or the context ends
@@ -73,7 +74,7 @@ directory.
 
 ## Not yet
 
-Assignment paths on Podman and Apple Container: the Docker driver is the only one on the
-library, and the others stay off until they show equivalent behavior.
-The Apple Container engine passes the conformance and secret tests against container 1.2.0
-on Apple silicon, but CI cannot run it, so those tests run only on a Mac.
+The Apple Container engine passes the conformance and secret tests, and
+`workload.EngineDriver` passes the restart-without-duplicates tests in `integration/`,
+against container 1.2.0 on Apple silicon. CI cannot run it, so those tests run only on a
+Mac; CI runs them against Docker and Podman.

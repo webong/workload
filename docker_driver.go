@@ -4,11 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/webong/workload/oci"
@@ -22,13 +20,16 @@ type DockerDriverConfig struct {
 
 // DockerDriver runs assignments as Docker containers through the oci library's Docker
 // engine. Assignment identity, ownership labels, leases and confirmed stop stay here; the
-// engine only performs container operations.
+// engine only performs container operations. It shares its implementation with
+// EngineDriver, and keeps its own fingerprint, so containers it started earlier are
+// still adopted.
 type DockerDriver struct {
 	config DockerDriverConfig
-	engine oci.Engine
+	core   *containerDriver
 }
 
-// The ownership labels of a workload container. Their values are fixed-length hashes.
+// The ownership labels of a workload container, shared by every container driver. Their
+// values are fixed-length hashes.
 const (
 	dockerLabelType        = "workload.provisioning.type"
 	dockerLabelServer      = "workload.provisioning.server"
@@ -53,7 +54,13 @@ func newDockerDriver(c DockerDriverConfig, engine oci.Engine) (*DockerDriver, er
 	if engine == nil {
 		return nil, fmt.Errorf("Docker engine is required")
 	}
-	return &DockerDriver{c, engine}, nil
+	core := &containerDriver{
+		kind: "Docker", driver: DriverDocker, engine: engine, nodeID: c.NodeID, targetID: c.TargetID, network: c.Network,
+		environmentFile: c.EnvironmentFile, publishHost: c.PublishHost, routeHost: c.RouteHost,
+		startTimeout: c.StartTimeout, stopTimeout: c.StopTimeout,
+		fingerprint: func(s Spec, l LaunchSpec) (string, error) { return dockerFingerprint(c, s, l) },
+	}
+	return &DockerDriver{config: c, core: core}, nil
 }
 
 func (c DockerDriverConfig) validate() error {
@@ -63,306 +70,21 @@ func (c DockerDriverConfig) validate() error {
 	return nil
 }
 
-func (d *DockerDriver) owns(labels map[string]string) bool {
-	return labels[dockerLabelNode] == runtimeLabelValue(d.config.NodeID) && labels[dockerLabelTarget] == runtimeLabelValue(d.config.TargetID)
-}
-
-func (d *DockerDriver) ownerLabels() map[string]string {
-	return map[string]string{dockerLabelNode: runtimeLabelValue(d.config.NodeID), dockerLabelTarget: runtimeLabelValue(d.config.TargetID)}
-}
-
+// PrepareDesired removes owned containers whose assignments are no longer desired.
 func (d *DockerDriver) PrepareDesired(ctx context.Context, desired map[string]Spec) error {
-	listed, err := d.engine.List(ctx, oci.ListRequest{Labels: d.ownerLabels()})
-	if err != nil {
-		return err
-	}
-	for _, c := range listed.Containers {
-		if !d.owns(c.Labels) {
-			continue
-		}
-		if _, ok := desired[c.Labels[dockerLabelInstance]]; ok {
-			continue
-		} // Start verifies revision and launch before adoption.
-		if _, err := d.engine.Remove(ctx, oci.RemoveRequest{ID: c.ID, Force: true}); err != nil {
-			return fmt.Errorf("remove stale container %s: %w", c.ID, err)
-		}
-	}
-	return nil
+	return d.core.prepareDesired(ctx, desired)
+}
+
+// Start starts or adopts the assignment's container.
+func (d *DockerDriver) Start(ctx context.Context, s Spec, definition Definition) (Process, error) {
+	return d.core.start(ctx, s, definition)
 }
 
 // dockerContainerSpec is the portable launch of one assignment.
 func dockerContainerSpec(c DockerDriverConfig, s Spec, name, fingerprint string, l LaunchSpec) (oci.ContainerSpec, error) {
-	spec := oci.ContainerSpec{
-		Name: name, Image: l.Image, Entrypoint: []string{l.Executable}, Command: append([]string(nil), l.Arguments...),
-		WorkingDir: l.WorkingDirectory, Network: c.Network,
-		Resources: oci.Resources{MemoryBytes: l.Limits.MemoryBytes, MilliCPU: l.Limits.MilliCPU, PIDs: l.Limits.PIDs},
-		Labels: map[string]string{
-			dockerLabelType: runtimeLabelValue(s.Type), dockerLabelServer: runtimeLabelValue(s.ID),
-			dockerLabelInstance: s.AssignmentID, dockerLabelNode: runtimeLabelValue(c.NodeID),
-			dockerLabelTarget: runtimeLabelValue(c.TargetID), dockerLabelFingerprint: fingerprint,
-		},
-	}
-	declared := map[string]bool{}
-	for _, v := range l.Environment {
-		k, value, _ := strings.Cut(v, "=")
-		spec.Environment = append(spec.Environment, oci.EnvVar{Name: k, Value: value})
-		declared[k] = true
-	}
-	if c.EnvironmentFile != "" {
-		names, err := readEnvironmentFileNames(c.EnvironmentFile)
-		if err != nil {
-			return oci.ContainerSpec{}, err
-		}
-		for _, k := range names {
-			if !declared[k] { // a launch entry overrides the file, as with docker --env-file
-				spec.Secrets = append(spec.Secrets, oci.SecretRef{Name: k, Ref: environmentFileRef + k})
-			}
-		}
-	}
-	for _, e := range l.endpoints() {
-		spec.Ports = append(spec.Ports, oci.Port{ContainerPort: e.Port, HostIP: c.PublishHost})
-	}
-	if err := (oci.CreateRequest{Spec: spec}).Validate(); err != nil {
-		return oci.ContainerSpec{}, fmt.Errorf("Docker launch: %w", err)
-	}
-	return spec, nil
-}
-
-func (d *DockerDriver) Start(ctx context.Context, s Spec, definition Definition) (Process, error) {
-	id := s.AssignmentID
-	ctx, cancel := context.WithTimeout(ctx, d.config.StartTimeout)
-	defer cancel()
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-	if s.Driver != DriverDocker {
-		return nil, fmt.Errorf("Docker cannot run driver %q", s.Driver)
-	}
-	launch, err := definition.Prepare(ctx, s, Placement{Driver: DriverDocker, BindHost: "0.0.0.0"})
-	if err != nil {
-		return nil, err
-	}
-	if err = launch.validate(true); err != nil {
-		return nil, err
-	}
-	// The environment file contents, not merely its path, participate in identity.
-	fingerprint, err := dockerFingerprint(d.config, s, launch)
-	if err != nil {
-		return nil, err
-	}
-	name := runtimeResourceName(identityKey(d.config.NodeID, d.config.TargetID, id))
-	spec, err := dockerContainerSpec(d.config, s, name, fingerprint, launch)
-	if err != nil {
-		return nil, err
-	}
-	existing, err := d.engine.List(ctx, oci.ListRequest{Name: name})
-	if err != nil {
-		return nil, err
-	}
-	var current *oci.Container
-	if len(existing.Containers) > 1 {
-		return nil, fmt.Errorf("multiple containers match assignment")
-	}
-	if len(existing.Containers) == 1 {
-		c := existing.Containers[0]
-		if c.Name != name || !d.owns(c.Labels) || c.Labels[dockerLabelInstance] != id {
-			return nil, fmt.Errorf("container ownership conflict for %s", id)
-		}
-		if c.Labels[dockerLabelFingerprint] == fingerprint && c.State.Running && c.Matches(spec) {
-			current = &c
-		} else if _, err = d.engine.Remove(ctx, oci.RemoveRequest{ID: c.ID, Force: true}); err != nil {
-			return nil, fmt.Errorf("replace stale container: %w", err)
-		}
-	}
-	if current == nil {
-		created, err := d.engine.Create(ctx, oci.CreateRequest{Version: oci.Version, Spec: spec})
-		if err != nil {
-			if code := oci.CodeOf(err); code == oci.CodeInvalid || code == oci.CodeUnsupported {
-				return nil, err // refused before anything was created
-			}
-			return d.pending(name, id, fingerprint), err
-		}
-		if _, err = d.engine.Start(ctx, oci.StartRequest{ID: created.ID}); err != nil {
-			return d.pending(name, id, fingerprint), err
-		}
-		inspected, err := d.engine.Inspect(ctx, oci.InspectRequest{ID: created.ID})
-		if err != nil {
-			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), d.config.StopTimeout)
-			_, cleanupErr := d.engine.Remove(cleanupCtx, oci.RemoveRequest{ID: created.ID, Force: true})
-			cleanupCancel()
-			if cleanupErr != nil {
-				return d.pending(name, id, fingerprint), errors.Join(err, cleanupErr)
-			}
-			return nil, err
-		}
-		c := inspected.Container
-		if c.ID != created.ID || !d.owns(c.Labels) || c.Labels[dockerLabelFingerprint] != fingerprint {
-			return d.pending(name, id, fingerprint), fmt.Errorf("created container identity does not match launch")
-		}
-		current = &c
-	}
-	endpoints := []Endpoint{}
-	for _, e := range launch.endpoints() {
-		var bindings []oci.Port
-		for _, p := range current.Ports {
-			if p.ContainerPort == e.Port && (p.Protocol == "" || p.Protocol == "tcp") {
-				bindings = append(bindings, p)
-			}
-		}
-		if len(bindings) != 1 {
-			return d.pending(name, id, fingerprint), fmt.Errorf("container %s has no unique endpoint %s", current.ID, e.Name)
-		}
-		if bindings[0].HostPort < 1 || bindings[0].HostPort > 65535 {
-			return d.pending(name, id, fingerprint), fmt.Errorf("invalid published endpoint %s", e.Name)
-		}
-		endpoints = append(endpoints, Endpoint{e.Name, dockerRouteHost(d.config.RouteHost, bindings[0].HostIP), bindings[0].HostPort})
-	}
-	p := &dockerProcess{engine: d.engine, containerID: current.ID, pid: current.State.PID, endpoints: endpoints, stopTimeout: d.config.StopTimeout, done: make(chan struct{})}
-	if len(endpoints) > 0 {
-		p.host = endpoints[0].Host
-		p.port = endpoints[0].Port
-	}
-	go p.watch()
-	if err = waitForListener(ctx, p); err != nil {
-		return p, err
-	} // Return ownership even on readiness failure.
-	return p, nil
-}
-
-func dockerRouteHost(configured, published string) string {
-	if configured != "" {
-		return configured
-	}
-	if published == "0.0.0.0" || published == "::" || published == "" {
-		return "127.0.0.1"
-	}
-	return published
-}
-
-type dockerProcess struct {
-	engine            oci.Engine
-	containerID, host string
-	port, pid         int
-	endpoints         []Endpoint
-	stopTimeout       time.Duration
-	done              chan struct{}
-	doneOnce          sync.Once
-	errMu             sync.RWMutex
-	err               error
-	stopMu            sync.Mutex
-}
-
-// inspect reports the container, or absent when the engine confirms it no longer exists.
-// Any other failure is not evidence of absence.
-func (p *dockerProcess) inspect(ctx context.Context) (oci.Container, bool, error) {
-	res, err := p.engine.Inspect(ctx, oci.InspectRequest{ID: p.containerID})
-	if oci.IsNotFound(err) {
-		return oci.Container{}, true, nil
-	}
-	if err != nil {
-		return oci.Container{}, false, err
-	}
-	if res.Container.ID != p.containerID {
-		return res.Container, false, fmt.Errorf("container identity changed")
-	}
-	return res.Container, false, nil
-}
-func (p *dockerProcess) watch() {
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-p.done:
-			return
-		case <-ticker.C:
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), p.timeout())
-		c, absent, err := p.inspect(ctx)
-		cancel()
-		// Losing the daemon connection must never make a still-running container
-		// appear terminated. Stop remains retryable and the assignment stays owned.
-		if err != nil {
-			continue
-		}
-		if absent {
-			p.finish(nil)
-			return
-		}
-		if !c.State.Running {
-			if c.State.ExitCode != 0 {
-				p.finish(fmt.Errorf("container exited with status %d", c.State.ExitCode))
-			} else {
-				p.finish(nil)
-			}
-			return
-		}
-	}
-}
-func (p *dockerProcess) timeout() time.Duration {
-	if p.stopTimeout <= 0 {
-		return time.Second
-	}
-	return p.stopTimeout
-}
-func (p *dockerProcess) finish(err error) {
-	p.doneOnce.Do(func() { p.errMu.Lock(); p.err = err; p.errMu.Unlock(); close(p.done) })
-}
-func (p *dockerProcess) PID() int              { return p.pid }
-func (p *dockerProcess) Host() string          { return p.host }
-func (p *dockerProcess) Port() int             { return p.port }
-func (p *dockerProcess) Done() <-chan struct{} { return p.done }
-func (p *dockerProcess) Err() error            { p.errMu.RLock(); defer p.errMu.RUnlock(); return p.err }
-func (p *dockerProcess) Endpoints() []Endpoint { return append([]Endpoint(nil), p.endpoints...) }
-
-// Stop closes Done only after the engine confirms the container is no longer running
-// and has been removed. A failed stop or removal leaves the process owned and retryable.
-func (p *dockerProcess) Stop(ctx context.Context) error {
-	p.stopMu.Lock()
-	defer p.stopMu.Unlock()
-	c, absent, err := p.inspect(ctx)
-	if err != nil {
-		return err
-	}
-	if absent {
-		p.finish(nil)
-		return nil
-	}
-	if c.State.Running {
-		res, err := p.engine.Stop(ctx, oci.StopRequest{ID: p.containerID, Timeout: p.timeout()})
-		if err != nil {
-			return err
-		}
-		if !res.Stopped {
-			return fmt.Errorf("container termination is unconfirmed")
-		}
-		if res.Absent {
-			p.finish(nil)
-			return nil
-		}
-	}
-	if _, err = p.engine.Remove(ctx, oci.RemoveRequest{ID: p.containerID}); err != nil {
-		return err
-	}
-	p.finish(nil)
-	return nil
-}
-
-func (d *DockerDriver) pending(name, id, fingerprint string) Process {
-	return pending(func(ctx context.Context) error {
-		listed, err := d.engine.List(ctx, oci.ListRequest{Name: name})
-		if err != nil {
-			return err
-		}
-		if len(listed.Containers) != 1 {
-			return fmt.Errorf("container creation outcome remains unknown")
-		}
-		c := listed.Containers[0]
-		if c.Name != name || !d.owns(c.Labels) || c.Labels[dockerLabelInstance] != id || c.Labels[dockerLabelFingerprint] != fingerprint {
-			return fmt.Errorf("pending container ownership conflict")
-		}
-		p := &dockerProcess{engine: d.engine, containerID: c.ID, stopTimeout: d.config.StopTimeout, done: make(chan struct{})}
-		return p.Stop(ctx)
-	})
+	core := containerDriver{kind: "Docker", nodeID: c.NodeID, targetID: c.TargetID, network: c.Network,
+		environmentFile: c.EnvironmentFile, publishHost: c.PublishHost}
+	return core.containerSpec(s, name, fingerprint, l)
 }
 
 // environmentFileRef prefixes the secret references that name entries of
@@ -438,12 +160,19 @@ func validEnvironmentName(name string) bool {
 	return true
 }
 
-// environmentFileSecrets resolves environment-file references by reading the file at
-// create time.
+// environmentFileSecrets is the Docker engine's resolver for an environment file.
 func environmentFileSecrets(path string) ocidocker.SecretResolver {
 	if path == "" {
 		return nil
 	}
+	return EnvironmentFileSecrets(path)
+}
+
+// EnvironmentFileSecrets returns the secret resolver for a driver's EnvironmentFile. It
+// reads the file at create time, so its values reach the container through the engine
+// CLI's environment, never its arguments. Configure an EngineDriver's engine with it,
+// for example podman.Config{Secrets: workload.EnvironmentFileSecrets(path)}.
+func EnvironmentFileSecrets(path string) func(ctx context.Context, ref string) (string, error) {
 	return func(_ context.Context, ref string) (string, error) {
 		name, ok := strings.CutPrefix(ref, environmentFileRef)
 		if !ok {
