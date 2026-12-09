@@ -44,6 +44,15 @@ tool provides.
   other values are `unsupported`. Bind mounts must be directories. A published port without
   a host port gets a free one at create time. Inspection reports no PID or exit status,
   logs cannot be selected by time, and a container's name is its ID.
+- An exec's timeout bounds the command, not only the wait for it. All three engines mark
+  each exec's processes with a `WORKLOAD_OCI_EXEC` environment entry, which children
+  inherit, and declare `container.exec.terminate`: when the timeout or the context ends
+  while the command runs, the engine stops the CLI and, in a second exec as the same user,
+  kills every process carrying the marker. The `canceled` error matches
+  `oci.ErrExecTerminated` only when two scans of `/proc`, taken apart, found none left.
+  The second exec needs `/bin/sh`, `grep` and `kill` in the image (busybox has them); an
+  image without them, or a process that clears its environment, leaves the error saying
+  "the command may still be running in the container", with the reason.
 - Engines that resolve image references report them in full
   (`docker.io/library/busybox:1.36.1`), so `Container.Matches` compares normalized
   references (`oci.NormalizeImage`).
@@ -57,6 +66,6 @@ directory.
 
 Assignment paths on Podman and Apple Container: the Docker driver is the only one on the
 library, and the others stay off until they show equivalent behavior. No engine provides
-events yet, and exec cannot kill a command that outlives its timeout inside the container.
+events yet.
 The Apple Container engine passes the conformance and secret tests against container 1.2.0
 on Apple silicon, but CI cannot run it, so those tests run only on a Mac.

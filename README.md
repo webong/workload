@@ -147,6 +147,10 @@ stopping, removing and inspecting containers, and reading bounded logs and exec 
 Network, volume, stats and events are optional capabilities; an engine that does not
 declare one returns an `unsupported` error. Validation of image references, launches,
 mounts, ports, resources, devices, secret references and ownership labels needs no engine.
+An exec that outlives its timeout is terminated inside the container where the engine
+declares `container.exec.terminate`; its `canceled` error matches `oci.ErrExecTerminated`
+only when the engine confirmed that none of the command's processes remain, and otherwise
+says the command may still be running.
 
 Engines live in their own packages and are chosen by the capabilities they declare
 (`oci.Select`), never by name. [`oci/docker`](oci/docker/), [`oci/podman`](oci/podman/)

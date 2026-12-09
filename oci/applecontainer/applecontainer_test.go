@@ -329,6 +329,7 @@ func TestAppleContainerConformance(t *testing.T) {
 		ContainerPort: 8080,
 		ExecCommand:   []string{"echo", "hello"},
 		ExecOutput:    "hello\n",
+		Shell:         true,
 		Timeout:       5 * time.Minute,
 	})
 }

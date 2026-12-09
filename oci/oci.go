@@ -167,6 +167,38 @@ func Unsupported(op Operation, what string) *Error {
 	return &Error{Code: CodeUnsupported, Op: op, Msg: what}
 }
 
+// ErrExecTerminated is matched, through errors.Is, by the CodeCanceled error of an exec
+// whose timeout or context ended while its command ran, when the engine then terminated
+// the command in the container and confirmed that none of its processes remain. Without
+// it, the command may still be running.
+var ErrExecTerminated = errors.New("the command was terminated in the container")
+
+// ExecCanceled returns the error of an exec whose context ended while its command ran.
+// terminated says whether the engine confirmed that the command no longer runs; when it
+// did not, why says what stopped it from confirming, if anything was tried.
+func ExecCanceled(ctxErr error, terminated bool, why string) *Error {
+	if terminated {
+		return &Error{Code: CodeCanceled, Op: OpExec, Err: execTerminated{ctxErr}}
+	}
+	msg := "the command may still be running in the container"
+	if why != "" {
+		msg += "; " + why
+	}
+	return &Error{Code: CodeCanceled, Op: OpExec, Msg: msg, Err: ctxErr}
+}
+
+// execTerminated wraps the context error of a confirmed termination.
+type execTerminated struct{ ctxErr error }
+
+func (e execTerminated) Error() string {
+	if e.ctxErr == nil {
+		return ErrExecTerminated.Error()
+	}
+	return ErrExecTerminated.Error() + ": " + e.ctxErr.Error()
+}
+
+func (e execTerminated) Unwrap() []error { return []error{ErrExecTerminated, e.ctxErr} }
+
 // Canceled wraps a context error.
 func Canceled(op Operation, err error) *Error { return &Error{Code: CodeCanceled, Op: op, Err: err} }
 

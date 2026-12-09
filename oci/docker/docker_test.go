@@ -2,6 +2,7 @@ package docker_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
@@ -257,6 +258,7 @@ func TestDockerConformance(t *testing.T) {
 		ContainerPort: 8080,
 		ExecCommand:   []string{"echo", "hello"},
 		ExecOutput:    "hello\n",
+		Shell:         true,
 		Timeout:       3 * time.Minute,
 	})
 }
@@ -333,5 +335,45 @@ func TestDockerCreatedContainerShowsItsLimits(t *testing.T) {
 		if want := obs.Enforcement[class].Enforced || class == "process"; enf.Classes[class].Enforced != want {
 			t.Errorf("%s: enforced %v, engine says %v", class, enf.Classes[class].Enforced, want)
 		}
+	}
+}
+
+// blocking runs exec calls of "sleep" until their context ends and hands the rest to next.
+type blocking struct{ next docker.Runner }
+
+func (b blocking) Run(ctx context.Context, c docker.Command) (docker.Result, error) {
+	if slices.Contains(c.Args, "exec") && slices.Contains(c.Args, "sleep") {
+		<-ctx.Done()
+		return docker.Result{}, ctx.Err()
+	}
+	return b.next.Run(ctx, c)
+}
+
+func TestExecPastItsTimeoutTerminatesTheCommand(t *testing.T) {
+	r := &scripted{answers: map[string]docker.Result{
+		"container inspect":              {Stdout: []byte(`{"Id":"c1","Name":"/a","State":{"Status":"running","Running":true}}`)},
+		"exec --user 1000 c1 /bin/sh -c": {Stdout: []byte("terminated\n")},
+	}}
+	e := docker.New(docker.Config{Runner: blocking{r}, Context: "ctx-a"})
+	_, err := e.Exec(t.Context(), oci.ExecRequest{ID: "c1", User: "1000", Command: []string{"sleep", "30"}, Timeout: 50 * time.Millisecond})
+	if oci.CodeOf(err) != oci.CodeCanceled || !errors.Is(err, oci.ErrExecTerminated) {
+		t.Fatalf("a confirmed termination: %v", err)
+	}
+	var marker string
+	for _, c := range r.calls {
+		if i := slices.Index(c.Args, "/bin/sh"); i >= 0 {
+			marker = c.Args[len(c.Args)-1]
+			if c.Args[0] != "--context" {
+				t.Fatalf("the terminating exec ignores the context: %q", c.Args)
+			}
+		}
+	}
+	if !strings.HasPrefix(marker, "WORKLOAD_OCI_EXEC=") {
+		t.Fatalf("no terminating exec ran: %+v", r.calls)
+	}
+	r.answers["exec --user 1000 c1 /bin/sh -c"] = docker.Result{ExitCode: 126, Stderr: []byte("OCI runtime exec failed: exec: \"/bin/sh\": no such file")}
+	_, err = e.Exec(t.Context(), oci.ExecRequest{ID: "c1", User: "1000", Command: []string{"sleep", "30"}, Timeout: 50 * time.Millisecond})
+	if oci.CodeOf(err) != oci.CodeCanceled || errors.Is(err, oci.ErrExecTerminated) || !strings.Contains(err.Error(), "may still be running") {
+		t.Fatalf("an image without a shell: %v", err)
 	}
 }

@@ -8,11 +8,15 @@ type Capability string
 // The capabilities. Core operations are always present on the Engine interface, but an
 // engine that cannot perform one omits its capability and returns CodeUnsupported.
 const (
-	CapImagePull       Capability = "image.pull"
-	CapImageBuild      Capability = "image.build"
-	CapContainer       Capability = "container.lifecycle" // create, start, stop, remove, inspect, list
-	CapLogs            Capability = "container.logs"
-	CapExec            Capability = "container.exec"
+	CapImagePull  Capability = "image.pull"
+	CapImageBuild Capability = "image.build"
+	CapContainer  Capability = "container.lifecycle" // create, start, stop, remove, inspect, list
+	CapLogs       Capability = "container.logs"
+	CapExec       Capability = "container.exec"
+	// CapExecTerminate: when an exec's timeout or context ends while its command runs,
+	// the engine terminates the command inside the container and confirms that none of
+	// its processes remain (see ErrExecTerminated).
+	CapExecTerminate   Capability = "container.exec.terminate"
 	CapPortPublish     Capability = "port.publish"
 	CapMountBind       Capability = "mount.bind"
 	CapMountVolume     Capability = "mount.volume"

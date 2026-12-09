@@ -6,8 +6,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +31,10 @@ type Harness struct {
 	// ExecCommand runs in the container and writes ExecOutput to stdout. Empty skips exec.
 	ExecCommand []string
 	ExecOutput  string
+	// Shell says the image has a POSIX shell with sleep, grep, tr and kill. The
+	// exec-terminate subtest needs it and is skipped without it, or when the engine does
+	// not declare oci.CapExecTerminate.
+	Shell bool
 	// Timeout bounds each subtest. Default 2 minutes.
 	Timeout time.Duration
 }
@@ -45,6 +51,7 @@ func Run(t *testing.T, h Harness) {
 	t.Run("not-found", func(t *testing.T) { testNotFound(t, h) })
 	t.Run("cancellation", func(t *testing.T) { testCancellation(t, h) })
 	t.Run("unsupported", func(t *testing.T) { testUnsupported(t, h) })
+	t.Run("exec-terminate", func(t *testing.T) { testExecTerminate(t, h) })
 }
 
 func ctxFor(t *testing.T, h Harness) context.Context {
@@ -370,6 +377,57 @@ func testUnsupported(t *testing.T, h Harness) {
 		wantCode(t, "create needing "+string(c.cap), err, oci.CodeUnsupported)
 		if res, err := e.List(ctx, oci.ListRequest{Name: s.Name}); err != nil || len(res.Containers) != 0 {
 			t.Fatalf("a refused create left a container: %+v %v", res, err)
+		}
+	}
+}
+
+// testExecTerminate runs a command, and a child of it, past the exec's timeout, and
+// confirms that the engine terminated both inside the container.
+func testExecTerminate(t *testing.T, h Harness) {
+	e := h.New(t)
+	ctx := ctxFor(t, h)
+	obs, err := e.Observe(ctx, oci.ObserveRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !obs.Has(oci.CapExec, oci.CapExecTerminate) || !h.Shell {
+		t.Skip("the engine does not declare container.exec.terminate, or the image has no shell")
+	}
+	created, err := e.Create(ctx, oci.CreateRequest{Spec: h.spec(UniqueLabels())})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	id := created.ID
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_, _ = e.Remove(ctx, oci.RemoveRequest{ID: id, Force: true})
+	})
+	if _, err := e.Start(ctx, oci.StartRequest{ID: id}); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	waitRunning(t, ctx, e, id)
+	began := time.Now()
+	_, err = e.Exec(ctx, oci.ExecRequest{ID: id, Timeout: 3 * time.Second,
+		Command: []string{"sh", "-c", "touch /tmp/oci-exec-started; sleep 31 & sleep 30"}})
+	wantCode(t, "an exec past its timeout", err, oci.CodeCanceled)
+	if !errors.Is(err, oci.ErrExecTerminated) {
+		t.Fatalf("the engine declares container.exec.terminate but did not confirm termination: %v", err)
+	}
+	if took := time.Since(began); took > 25*time.Second {
+		t.Fatalf("the exec returned after %s, as if it waited for the command", took)
+	}
+	if out, err := e.Exec(ctx, oci.ExecRequest{ID: id, Command: []string{"test", "-f", "/tmp/oci-exec-started"}}); err != nil || out.ExitCode != 0 {
+		t.Fatalf("the timed-out command never started, so its termination proves nothing: %+v %v", out, err)
+	}
+	out, err := e.Exec(ctx, oci.ExecRequest{ID: id, Command: []string{"sh", "-c",
+		`for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' < "$f" 2>/dev/null; echo; done`}})
+	if err != nil || out.ExitCode != 0 {
+		t.Fatalf("listing processes: %+v %v", out, err)
+	}
+	for _, line := range strings.Split(string(out.Stdout), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[0] == "sleep" && (f[1] == "30" || f[1] == "31") {
+			t.Fatalf("a process of the timed-out exec remains: %q in\n%s", line, out.Stdout)
 		}
 	}
 }
