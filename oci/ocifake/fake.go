@@ -68,7 +68,7 @@ type Engine struct {
 	order      []string
 	networks   map[string]bool
 	volumes    map[string]bool
-	events     []oci.Event
+	events     []event
 	seq        int
 	created    int
 	calls      []oci.Operation
@@ -76,6 +76,16 @@ type Engine struct {
 	loseCreate bool
 	holds      map[oci.Operation]chan struct{}
 	stopKeeps  bool
+}
+
+type event struct {
+	oci.Event
+	labels map[string]string
+}
+
+// record appends an event of x. The caller holds e.mu.
+func (e *Engine) record(x *entry, action string) {
+	e.events = append(e.events, event{Event: oci.Event{ID: x.c.ID, Name: x.c.Name, Action: action, Raw: action, Time: e.cfg.Now()}, labels: x.c.Labels})
 }
 
 type entry struct {
@@ -374,7 +384,7 @@ func (e *Engine) Create(ctx context.Context, r oci.CreateRequest) (oci.CreateRes
 		Devices: slices.Clone(s.Devices), Ports: ports, State: oci.State{Status: oci.StatusCreated},
 	}}
 	e.order = append(e.order, id)
-	e.events = append(e.events, oci.Event{ID: id, Action: "create", Time: e.cfg.Now()})
+	e.record(e.containers[id], oci.EventCreate)
 	if e.loseCreate {
 		return oci.CreateResult{}, oci.Errorf(oci.CodeFailed, oci.OpCreate, "engine response was lost")
 	}
@@ -398,7 +408,7 @@ func (e *Engine) Start(ctx context.Context, r oci.StartRequest) (oci.StartResult
 	if !x.c.State.Running {
 		e.seq++
 		x.c.State = oci.State{Status: oci.StatusRunning, Running: true, PID: 1000 + e.seq, StartedAt: e.cfg.Now()}
-		e.events = append(e.events, oci.Event{ID: x.c.ID, Action: "start", Time: e.cfg.Now()})
+		e.record(x, oci.EventStart)
 	}
 	return oci.StartResult{Version: oci.Version, ID: x.c.ID}, nil
 }
@@ -419,7 +429,9 @@ func (e *Engine) Stop(ctx context.Context, r oci.StopRequest) (oci.StopResult, e
 	}
 	if x.c.State.Running && !e.stopKeeps {
 		x.c.State = oci.State{Status: oci.StatusExited, ExitCode: 0, StartedAt: x.c.State.StartedAt, FinishedAt: e.cfg.Now()}
-		e.events = append(e.events, oci.Event{ID: x.c.ID, Action: "stop", Time: e.cfg.Now()})
+		e.record(x, oci.EventExit)
+		e.events[len(e.events)-1].ExitCode = new(int)
+		e.record(x, oci.EventStop)
 	}
 	return oci.StopResult{Version: oci.Version, ID: x.c.ID, Stopped: !x.c.State.Running}, nil
 }
@@ -442,7 +454,7 @@ func (e *Engine) Remove(ctx context.Context, r oci.RemoveRequest) (oci.RemoveRes
 		return oci.RemoveResult{}, oci.Errorf(oci.CodeConflict, oci.OpRemove, "container is running")
 	}
 	e.drop(x.c.ID)
-	e.events = append(e.events, oci.Event{ID: x.c.ID, Action: "destroy", Time: e.cfg.Now()})
+	e.record(x, oci.EventDestroy)
 	return oci.RemoveResult{Version: oci.Version, ID: x.c.ID}, nil
 }
 
@@ -674,24 +686,17 @@ func (e *Engine) Events(ctx context.Context, r oci.EventsRequest) (oci.EventsRes
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	limit := r.Limit
-	if limit == 0 {
-		limit = oci.MaxLogTail
-	}
+	r = r.Normalize()
 	out := oci.EventsResult{Version: oci.Version, Events: []oci.Event{}}
 	for _, ev := range e.events {
-		if ev.Time.Before(r.Since) || !ev.Time.Before(r.Until) {
+		if ev.Time.Before(r.Since) || !ev.Time.Before(r.Until) || !hasLabels(ev.labels, r.Labels) {
 			continue
 		}
-		x := e.containers[ev.ID]
-		if x == nil || !hasLabels(x.c.Labels, r.Labels) {
-			continue
-		}
-		if len(out.Events) == limit {
+		if len(out.Events) == r.Limit {
 			out.Truncated = true
 			break
 		}
-		out.Events = append(out.Events, ev)
+		out.Events = append(out.Events, ev.Event)
 	}
 	sort.SliceStable(out.Events, func(i, j int) bool { return out.Events[i].Time.Before(out.Events[j].Time) })
 	return out, nil

@@ -72,6 +72,7 @@ var (
 	_ oci.NetworkEngine = (*Engine)(nil)
 	_ oci.VolumeEngine  = (*Engine)(nil)
 	_ oci.StatsEngine   = (*Engine)(nil)
+	_ oci.EventsEngine  = (*Engine)(nil)
 )
 
 // New returns a Podman engine.
@@ -223,6 +224,7 @@ func describe(obs oci.Observation, info systemInfo) oci.Observation {
 		oci.CapImagePull, oci.CapImageBuild, oci.CapContainer, oci.CapLogs, oci.CapExec, oci.CapExecTerminate, oci.CapPortPublish,
 		oci.CapMountBind, oci.CapMountVolume, oci.CapMountTmpfs, oci.CapDevices, oci.CapNetworkNone, oci.CapNetworkNamed,
 		oci.CapReadOnlyRootFS, oci.CapNoNewPrivileges, oci.CapSecretEnv, oci.CapNetwork, oci.CapVolume, oci.CapStats,
+		oci.CapEvents,
 	}
 	enforced := oci.Enforcement{Enforced: true}
 	missing := func(reason string) oci.Enforcement { return oci.Enforcement{Reason: reason} }
@@ -768,6 +770,84 @@ func (e *Engine) Stats(ctx context.Context, r oci.StatsRequest) (oci.StatsResult
 	res.MemoryLimitBytes = cli.ParseSize(limit)
 	res.PIDs, _ = strconv.ParseInt(strings.TrimSpace(raw[0].PIDs), 10, 64)
 	return res, nil
+}
+
+// Events implements oci.EventsEngine with "podman events" over the request's window,
+// which returns when Until has passed.
+func (e *Engine) Events(ctx context.Context, r oci.EventsRequest) (oci.EventsResult, error) {
+	if err := r.Validate(); err != nil {
+		return oci.EventsResult{}, err
+	}
+	r = r.Normalize()
+	args := []string{"events", "--since", r.Since.UTC().Format(time.RFC3339Nano), "--until", r.Until.UTC().Format(time.RFC3339Nano),
+		"--filter", "type=container"}
+	for _, k := range cli.SortedKeys(r.Labels) {
+		args = append(args, "--filter", "label="+k+"="+r.Labels[k])
+	}
+	out, err := e.run(ctx, oci.OpEvents, Command{Args: append(args, "--format", "json"), MaxOutput: cli.EventsMaxOutput(r)})
+	if err != nil {
+		return oci.EventsResult{}, err
+	}
+	var events []cli.LabeledEvent
+	for _, line := range cli.EventLines(out) {
+		var raw struct {
+			ID         string            `json:"ID"`
+			Name       string            `json:"Name"`
+			Status     string            `json:"Status"`
+			Type       string            `json:"Type"`
+			Time       json.RawMessage   `json:"Time"`
+			TimeNano   int64             `json:"timeNano"`
+			ExitCode   *int              `json:"ContainerExitCode"`
+			Attributes map[string]string `json:"Attributes"`
+		}
+		if json.Unmarshal(line, &raw) != nil || raw.Type != "container" || raw.ID == "" {
+			continue
+		}
+		ev := oci.Event{ID: raw.ID, Name: raw.Name, Raw: raw.Status, Action: eventAction(raw.Status), Time: eventTime(raw.Time, raw.TimeNano)}
+		if ev.Action == oci.EventExit {
+			ev.ExitCode = raw.ExitCode
+		}
+		events = append(events, cli.LabeledEvent{Event: ev, Labels: raw.Attributes})
+	}
+	return cli.EventsResult(r, events, out.Truncated), nil
+}
+
+// eventTime reads an event's time: Podman 4 writes an RFC 3339 string, Podman 5 Unix
+// seconds with a separate timeNano.
+func eventTime(t json.RawMessage, nano int64) time.Time {
+	if nano != 0 {
+		return time.Unix(0, nano).UTC()
+	}
+	var text string
+	if json.Unmarshal(t, &text) == nil {
+		return cli.ParseTime(text).UTC()
+	}
+	var secs int64
+	if json.Unmarshal(t, &secs) == nil && secs > 0 {
+		return time.Unix(secs, 0).UTC()
+	}
+	return time.Time{}
+}
+
+// eventAction maps a Podman status onto the normalized set, or "" to leave it out.
+func eventAction(status string) string {
+	switch status {
+	case "create":
+		return oci.EventCreate
+	case "start":
+		return oci.EventStart
+	case "died":
+		return oci.EventExit
+	case "kill":
+		return oci.EventKill
+	case "oom":
+		return oci.EventOOM
+	case "stop":
+		return oci.EventStop
+	case "remove":
+		return oci.EventDestroy
+	}
+	return ""
 }
 
 // ---- inspect projection ----

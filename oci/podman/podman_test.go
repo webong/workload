@@ -63,7 +63,7 @@ func TestObservationReportsWhatTheHostProvides(t *testing.T) {
 	if !obs.Available || obs.Engine != "podman" || obs.EngineVersion != "5.6.1" || obs.Boundary != "container" || obs.OS != "linux" || obs.Arch != "arm64" || obs.Rootless {
 		t.Fatalf("observation: %+v", obs)
 	}
-	if !obs.Has(oci.CapMemoryLimit, oci.CapCPULimit, oci.CapPIDsLimit, oci.CapNoNewPrivileges, oci.CapNetwork, oci.CapVolume, oci.CapStats) || obs.Has(oci.CapEvents) {
+	if !obs.Has(oci.CapMemoryLimit, oci.CapCPULimit, oci.CapPIDsLimit, oci.CapNoNewPrivileges, oci.CapNetwork, oci.CapVolume, oci.CapStats, oci.CapEvents) {
 		t.Fatalf("capabilities: %v", obs.Capabilities)
 	}
 	if r.calls[0].Args[0] != "--connection" || r.calls[0].Args[1] != "machine-a" {
@@ -336,5 +336,50 @@ func TestPodmanSecretReachesOnlyTheContainer(t *testing.T) {
 	}
 	if res, err := oci.RemoveVolume(ctx, e, oci.VolumeRequest{Name: name}); err != nil || res.Removed {
 		t.Fatalf("remove an absent volume: %+v %v", res, err)
+	}
+}
+
+func TestEventsAreBoundedNormalizedAndLabeled(t *testing.T) {
+	since := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	until := since.Add(time.Minute)
+	lines := strings.Join([]string{
+		// Podman 4: an RFC 3339 time.
+		`{"ID":"c1","Image":"busybox","Name":"a","Status":"create","Time":"2026-12-09T10:00:01.5Z","Type":"container","Attributes":{"run":"x","name":"a"}}`,
+		`{"ID":"c1","Name":"a","Status":"init","Time":"2026-12-09T10:00:02Z","Type":"container","Attributes":{"run":"x"}}`,
+		// Podman 5: Unix seconds and timeNano.
+		`{"ID":"c1","Name":"a","Status":"start","Time":1796810403,"timeNano":1796810403000000000,"Type":"container","Attributes":{"run":"x"}}`,
+		`{"ID":"c1","Name":"a","Status":"died","Time":"2026-12-09T10:00:04Z","Type":"container","ContainerExitCode":137,"Attributes":{"run":"x"}}`,
+		`{"ID":"c2","Name":"b","Status":"start","Time":"2026-12-09T10:00:05Z","Type":"container","Attributes":{"run":"y"}}`,
+		`{"ID":"c1","Name":"a","Status":"remove","Time":"2026-12-09T10:00:06Z","Type":"container","Attributes":{"run":"x"}}`,
+		`{"ID":"c1","Name":"a","Status":"start","Time":"2026-12-09T10:02:00Z","Type":"container","Attributes":{"run":"x"}}`,
+		`{"ID":"img","Status":"pull","Time":"2026-12-09T10:00:07Z","Type":"image"}`,
+	}, "\n")
+	r := newScripted(infoJSON(true, "v2", []string{"memory"}, "crun"))
+	r.answers["events"] = podman.Result{Stdout: []byte(lines)}
+	e := podman.New(podman.Config{Runner: r})
+	res, err := oci.Events(t.Context(), e, oci.EventsRequest{Labels: map[string]string{"run": "x"}, Since: since, Until: until})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range res.Events {
+		got = append(got, ev.ID+":"+ev.Action)
+	}
+	if strings.Join(got, " ") != "c1:create c1:start c1:exit c1:destroy" || res.Truncated {
+		t.Fatalf("events: %v %+v", got, res)
+	}
+	if ex := res.Events[2]; ex.Raw != "died" || ex.ExitCode == nil || *ex.ExitCode != 137 || !ex.Time.Equal(since.Add(4*time.Second)) {
+		t.Fatalf("exit event: %+v", ex)
+	}
+	if !res.Events[1].Time.Equal(since.Add(3 * time.Second)) {
+		t.Fatalf("a Podman 5 time: %v", res.Events[1].Time)
+	}
+	args := strings.Join(r.calls[len(r.calls)-1].Args, " ")
+	if !strings.Contains(args, "--since 2026-12-09T10:00:00Z --until 2026-12-09T10:01:00Z --filter type=container --filter label=run=x --format json") {
+		t.Fatalf("events arguments: %s", args)
+	}
+	res, err = oci.Events(t.Context(), e, oci.EventsRequest{Labels: map[string]string{"run": "x"}, Since: since, Until: until, Limit: 2})
+	if err != nil || len(res.Events) != 2 || !res.Truncated {
+		t.Fatalf("limited events: %+v %v", res, err)
 	}
 }

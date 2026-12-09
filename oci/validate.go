@@ -443,6 +443,14 @@ func (r StatsRequest) Validate() error {
 	return validateID(OpStats, r.ID)
 }
 
+// Normalize returns the request with defaults applied, after Validate.
+func (r EventsRequest) Normalize() EventsRequest {
+	if r.Limit == 0 {
+		r.Limit = DefaultEventLimit
+	}
+	return r
+}
+
 // Validate checks an events request.
 func (r EventsRequest) Validate() error {
 	if err := checkVersion(OpEvents, r.Version); err != nil {
@@ -454,7 +462,7 @@ func (r EventsRequest) Validate() error {
 	if r.Since.IsZero() || r.Until.IsZero() || !r.Until.After(r.Since) || r.Until.Sub(r.Since) > 24*time.Hour {
 		return invalid(OpEvents, "until", "a window of at most 24 hours is required")
 	}
-	if r.Limit < 0 || r.Limit > MaxLogTail {
+	if r.Limit < 0 || r.Limit > MaxEventLimit {
 		return invalid(OpEvents, "limit", "limit is out of range")
 	}
 	return withOp(OpEvents, ValidateLabels(r.Labels))

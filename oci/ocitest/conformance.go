@@ -52,6 +52,7 @@ func Run(t *testing.T, h Harness) {
 	t.Run("cancellation", func(t *testing.T) { testCancellation(t, h) })
 	t.Run("unsupported", func(t *testing.T) { testUnsupported(t, h) })
 	t.Run("exec-terminate", func(t *testing.T) { testExecTerminate(t, h) })
+	t.Run("events", func(t *testing.T) { testEvents(t, h) })
 }
 
 func ctxFor(t *testing.T, h Harness) context.Context {
@@ -429,5 +430,89 @@ func testExecTerminate(t *testing.T, h Harness) {
 		if f := strings.Fields(line); len(f) == 2 && f[0] == "sleep" && (f[1] == "30" || f[1] == "31") {
 			t.Fatalf("a process of the timed-out exec remains: %q in\n%s", line, out.Stdout)
 		}
+	}
+}
+
+// testEvents runs a labeled container through its lifecycle beside a container with
+// other labels, and reads the window back: every step of the first appears, in order,
+// and nothing of the second.
+func testEvents(t *testing.T, h Harness) {
+	e := h.New(t)
+	ctx := ctxFor(t, h)
+	obs, err := e.Observe(ctx, oci.ObserveRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !obs.Has(oci.CapEvents) {
+		t.Skip("the engine does not declare events")
+	}
+	labels := UniqueLabels()
+	foreign := maps.Clone(labels)
+	foreign["test.workload.oci/run"] += "-other"
+	since := time.Now().Add(-2 * time.Second)
+	run := func(labels map[string]string, start bool) string {
+		created, err := e.Create(ctx, oci.CreateRequest{Spec: h.spec(labels)})
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			_, _ = e.Remove(ctx, oci.RemoveRequest{ID: created.ID, Force: true})
+		})
+		if start {
+			if _, err := e.Start(ctx, oci.StartRequest{ID: created.ID}); err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			waitRunning(t, ctx, e, created.ID)
+			if res, err := e.Stop(ctx, oci.StopRequest{ID: created.ID, Timeout: 5 * time.Second}); err != nil || !res.Stopped {
+				t.Fatalf("stop: %+v %v", res, err)
+			}
+		}
+		if _, err := e.Remove(ctx, oci.RemoveRequest{ID: created.ID}); err != nil {
+			t.Fatalf("remove: %v", err)
+		}
+		return created.ID
+	}
+	other := run(foreign, true)
+	id := run(labels, true)
+	until := time.Now().Add(2 * time.Second)
+	res, err := oci.Events(ctx, e, oci.EventsRequest{Version: oci.Version, Labels: labels, Since: since, Until: until})
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	if res.Version != oci.Version || res.Truncated {
+		t.Fatalf("events result: %+v", res)
+	}
+	var seen []string
+	for i, ev := range res.Events {
+		if ev.ID != id {
+			t.Fatalf("an event of another container (%s, foreign %s) matched the labels: %+v", ev.ID, other, ev)
+		}
+		if ev.Time.Before(since) || !ev.Time.Before(until) || (i > 0 && ev.Time.Before(res.Events[i-1].Time)) {
+			t.Fatalf("event %+v is outside the window or out of order", ev)
+		}
+		switch ev.Action {
+		case oci.EventCreate, oci.EventStart, oci.EventExit, oci.EventKill, oci.EventOOM, oci.EventStop, oci.EventDestroy:
+		default:
+			t.Fatalf("event action %q is not normalized", ev.Action)
+		}
+		if len(seen) == 0 || seen[len(seen)-1] != ev.Action {
+			seen = append(seen, ev.Action)
+		}
+	}
+	want := []string{oci.EventCreate, oci.EventStart, oci.EventExit, oci.EventDestroy}
+	next := 0
+	for _, a := range seen {
+		if next < len(want) && a == want[next] {
+			next++
+		}
+	}
+	if next != len(want) {
+		t.Fatalf("events %v do not show %v in order", seen, want)
+	}
+	limited, err := oci.Events(ctx, e, oci.EventsRequest{Labels: labels, Since: since, Until: until, Limit: 1})
+	if err != nil || len(limited.Events) != 1 || !limited.Truncated || limited.Events[0].ID != res.Events[0].ID || limited.Events[0].Action != res.Events[0].Action {
+		t.Fatalf("events with a limit of 1: %+v %v", limited, err)
 	}
 }

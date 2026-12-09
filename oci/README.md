@@ -53,6 +53,15 @@ tool provides.
   The second exec needs `/bin/sh`, `grep` and `kill` in the image (busybox has them); an
   image without them, or a process that clears its environment, leaves the error saying
   "the command may still be running in the container", with the reason.
+- Docker and Podman provide events (`oci.Events`) through `docker events` and
+  `podman events`, bounded by the request's window, `Limit` (default 1000) and the output
+  read, with `Truncated` set when more matched. A window that ends in the future waits
+  for it. Actions are normalized to `create`, `start`, `exit`, `kill`, `oom`, `stop` and
+  `destroy` (Docker `die` and Podman `died` are `exit`; Podman `remove` is `destroy`);
+  `Event.Raw` keeps the engine's action, and other events (exec, attach, health) are left
+  out. Apple Container 1.2 has no events command, so its events are `unsupported`.
+  Events are observations: a missing event proves nothing, and an `exit` or `stop` event
+  does not confirm that a container stopped. Only an inspection does.
 - Engines that resolve image references report them in full
   (`docker.io/library/busybox:1.36.1`), so `Container.Matches` compares normalized
   references (`oci.NormalizeImage`).
@@ -65,7 +74,6 @@ directory.
 ## Not yet
 
 Assignment paths on Podman and Apple Container: the Docker driver is the only one on the
-library, and the others stay off until they show equivalent behavior. No engine provides
-events yet.
+library, and the others stay off until they show equivalent behavior.
 The Apple Container engine passes the conformance and secret tests against container 1.2.0
 on Apple silicon, but CI cannot run it, so those tests run only on a Mac.
