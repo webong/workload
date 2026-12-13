@@ -1,7 +1,8 @@
 # Workload
 
-Workload executes host-supplied assignments for long-running processes. Consumers
-own desired state, placement and any control-plane implementation.
+Workload executes host-supplied programs: assignments for long-running instances,
+and one-shot runs. Consumers own desired state, placement and any control-plane
+implementation.
 
 ## Language
 
@@ -18,6 +19,10 @@ _Avoid_: replica count
 
 **Instance**: A concrete process, container or Pod executing an assignment.
 _Avoid_: assignment identity
+
+**Run**: A one-shot execution of a program that ends with an exit code and bounded
+output. Workload never restarts a run.
+_Avoid_: instance, job queue
 
 **Revision**: A host-supplied positive version of an execution specification.
 _Avoid_: ownership epoch
@@ -55,3 +60,19 @@ launch options by capability.
 **Launch enforcement**: What a launch actually enforces (`oci.EnforcementFor`), built from
 the engine's observation and the created container, never from what the launch requested.
 Applying a policy to it is the consuming app's job.
+
+**Launch**: The `LaunchSpec` a Definition prepares. A direct launch names an
+executable that the local driver starts as a process. A container launch names an
+image that a container driver or oci engine runs.
+_Avoid_: worker (a long-running process), thread (workload never executes in the
+caller's process)
+
+**Interpreter**: An executable that runs a program written in a language, such as
+node, bun, deno, qjs, php, python3, bash or a WASI runtime. A profile names how to
+find it, run a file, check its version, and which image supplies it.
+_Avoid_: engine (an oci container runtime)
+
+**Runner**: A Definition that chooses an interpreter for a program from the host's
+discovered interpreters, in the caller's order of preference, and prepares a direct
+or container launch for it. A runner prepares launches; drivers run them.
+_Avoid_: CI runner, job agent, third driver
