@@ -1,6 +1,8 @@
 # Run programs once and choose their interpreter
 
-Status: proposed on 2026-12-13.
+Status: proposed on 2026-12-13. Accepted on 2026-12-14 with a first implementation:
+interpreter profiles, the `PathFinder`, the `Runner` Definition and host runs.
+Container runs and the ledger finder are not built yet.
 
 ## Context
 
@@ -51,6 +53,12 @@ container launch. Otherwise it returns an unsupported error.
 
 Workload never substitutes an interpreter the caller did not list. A discovered
 path is a snapshot, so it is checked again when the launch starts.
+
+A `Manager` assignment names its driver before the runner prepares it, so a runner
+Definition cannot move a program from the host to a container on its own. With the
+local driver it needs a host interpreter; with a container driver it uses an image.
+Falling back from one to the other is the host's choice of driver, and the
+`Interpreters` type lets the host check first. A run chooses for itself.
 
 ### 4. Discovering interpreters
 
@@ -105,9 +113,10 @@ instances and runs alike.
 
 ## Open questions
 
-- Whether a local run starts under the companion supervisor, so it can be found and
-  confirmed stopped after the host restarts, or as a plain child process group that
-  ends with the host.
+- Resolved: a host run starts as a plain child process group, not under the companion
+  supervisor. If the calling process dies first, the run's process group keeps
+  going and workload does not find or stop it again; a run has no lease or recovery.
+  A host that needs that guarantee should run programs under its own supervisor.
 - The `oci` contract has no wait operation. A container run either polls `Inspect`
   until the container exits or adds an optional wait capability to engines.
 - Whether a run may use `oci.Engine.Exec` in an existing container, to avoid

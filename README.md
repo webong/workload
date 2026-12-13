@@ -81,8 +81,10 @@ out requests that it stop; an empty list requests that everything stop. If your
 app fails to fetch its settings, keep the previous list and its existing deadlines
 instead of sending an empty list.
 
-Workload is for long-running servers and workers. By default it restarts an assigned
-process even if that process exits successfully. It is not a queue for one-time jobs.
+A `Manager` runs long-running servers and workers. By default it restarts an assigned
+process even if that process exits successfully. To run a program once and get its
+result, use a `Runner` (see [Run programs](#run-programs)). Workload is not a job
+queue: it does not record, retry or replay runs.
 
 ### Decide restarts in your app
 
@@ -194,6 +196,44 @@ its secret resolver.
 as before. An `EngineDriver` uses the same container names and ownership labels but its
 own fingerprint, so pointing one at a `DockerDriver`'s containers replaces each container
 once rather than adopting it; it never runs two for one assignment.
+
+## Run programs
+
+A `Runner` runs a program written in a language with an interpreter you choose:
+for example `bun` or `node` for JavaScript, `php`, `python3`, `lua` or `sh`. List
+the interpreters you accept, in order. Workload uses the first one installed on the
+host that meets its minimum version, and never one you did not list.
+
+```go
+interpreters, err := workload.NewInterpreters(workload.InterpretersConfig{})
+runner, err := workload.NewRunner("program", interpreters)
+
+result, err := runner.Run(ctx, workload.RunSpec{Program: workload.Program{
+	Language:         "javascript",
+	Interpreters:     []workload.InterpreterChoice{{Name: "bun"}, {Name: "node", MinVersion: "22"}},
+	Entry:            "hook.js", // or Source: inline program text
+	Arguments:        []string{"deploy"},
+	WorkingDirectory: "/srv/hooks",
+}})
+// result.ExitCode, result.Stdout, result.Stderr, result.Interpreter
+```
+
+`Run` executes the program once on the host and never restarts it. A non-zero exit
+code is a result, not an error. Output is bounded (1 MiB per stream by default).
+When `ctx` ends, the program gets TERM and then KILL; anything it leaves in its
+process group is killed when it exits. Runs need Linux or macOS, and resource
+limits are refused, as they are for the local driver. Running a program once in a
+container is not supported yet.
+
+A `Runner` is also a `Definition`, so a `Manager` can keep a program running. Put
+a `Program` in the assignment's configuration. The local driver uses an interpreter
+installed on the host; container drivers use the interpreter's image, or
+`Program.Image` when the program is built into an image.
+
+`DefaultInterpreterProfiles` describes common interpreters. Profiles are data: add
+your own, and pin their images by digest in production. Workload finds interpreters
+on `PATH` by default; set `InterpretersConfig.Finder` to search elsewhere. It runs an
+interpreter's version command once per executable to check minimum versions.
 
 ## Keep control in your app
 
