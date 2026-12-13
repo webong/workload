@@ -232,7 +232,20 @@ installed on the host; container drivers use the interpreter's image, or
 
 `DefaultInterpreterProfiles` describes common interpreters. Profiles are data: add
 your own, and pin their images by digest in production. Workload finds interpreters
-on `PATH` by default; set `InterpretersConfig.Finder` to search elsewhere. It runs an
+on `PATH` by default; set `InterpretersConfig.Finder` to search elsewhere.
+
+To find interpreters with Ext's ledger, use the separate
+[`ledgerfinder`](ledgerfinder/) module, so the root module keeps using only the
+standard library. Ledger is a C library your app loads:
+
+```go
+native, err := library.Open(os.Getenv("EXT_LEDGER_LIBRARY")) // cengine/library
+lib, err := ledger.Bind(native)                              // cengine/ledger
+finder, err := ledgerfinder.New(lib)
+interpreters, err := workload.NewInterpreters(workload.InterpretersConfig{Finder: finder})
+```
+
+Ledger checks each executable and resolves its links without running it. It runs an
 interpreter's version command once per executable to check minimum versions.
 
 ## Keep control in your app
