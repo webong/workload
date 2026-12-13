@@ -2,7 +2,8 @@
 
 Status: proposed on 2026-12-13. Accepted on 2026-12-14 with a first implementation:
 interpreter profiles, the `PathFinder`, the `Runner` Definition and host runs.
-Container runs and the ledger finder are not built yet.
+The ledger finder followed as the `ledgerfinder` module. Container runs are not
+built yet.
 
 ## Context
 

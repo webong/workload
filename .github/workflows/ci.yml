@@ -32,7 +32,9 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ matrix.go }}
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            ledgerfinder/go.sum
 
       - name: Check formatting
         shell: bash
@@ -51,6 +53,13 @@ jobs:
 
       - name: Test with race detector
         run: go test -race -count=1 -timeout=3m ./...
+
+      - name: Test the ledger finder module
+        # Its real-ledger test skips unless EXT_LEDGER_LIBRARY names the library.
+        working-directory: ledgerfinder
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
 
   podman:
     # The runner image ships rootless Podman; the engine's real tests must run, not skip.
