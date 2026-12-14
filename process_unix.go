@@ -25,3 +25,14 @@ func signalGroup(c *exec.Cmd, s syscall.Signal) error {
 func lockSupervisor(f *os.File) error {
 	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 }
+
+const processGroupsSupported = true
+
+// processGroupExited reports whether no process remains in c's group. A group
+// whose members cannot be signalled is still running as far as we know.
+func processGroupExited(c *exec.Cmd) bool {
+	if c.Process == nil {
+		return true
+	}
+	return errors.Is(syscall.Kill(-c.Process.Pid, 0), syscall.ESRCH)
+}
