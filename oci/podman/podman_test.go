@@ -296,7 +296,7 @@ func TestPodmanSecretReachesOnlyTheContainer(t *testing.T) {
 		spec.Resources.MemoryBytes = 32 << 20
 	}
 	if obs.Has(oci.CapPIDsLimit) {
-		spec.Resources.PIDs = 16
+		spec.Resources.PIDs = 64 // under gVisor the sandbox's own threads count too
 	}
 	created, err := e.Create(ctx, oci.CreateRequest{Spec: spec})
 	if err != nil {

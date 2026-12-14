@@ -279,7 +279,7 @@ func TestDockerSecretReachesOnlyTheContainer(t *testing.T) {
 	}
 	spec := oci.ContainerSpec{Name: ocitest.UniqueName(), Image: conformanceImage(), Entrypoint: []string{"sleep"}, Command: []string{"300"},
 		Secrets: []oci.SecretRef{{Name: "TOKEN", Ref: "test:token"}}, Labels: ocitest.UniqueLabels(), Network: "none",
-		ReadOnly: true, Resources: oci.Resources{MemoryBytes: 32 << 20, PIDs: 16}}
+		ReadOnly: true, Resources: oci.Resources{MemoryBytes: 32 << 20, PIDs: 64}} // under gVisor the sandbox's own threads count too
 	created, err := e.Create(ctx, oci.CreateRequest{Spec: spec})
 	if err != nil {
 		t.Fatal(err)
