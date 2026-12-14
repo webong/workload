@@ -166,17 +166,31 @@ func TestRunnerPreparesDirectAndContainerLaunches(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// On the host the entry must exist inside the working directory, and the
+	// launch names its resolved path.
+	if _, err = runner.Prepare(ctx, spec(p), Placement{Driver: DriverLocal}); err == nil {
+		t.Fatal("want an error for a missing entry file")
+	}
+	if err = os.WriteFile(filepath.Join(dir, "server.ts"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	launch, err := runner.Prepare(ctx, spec(p), Placement{Driver: DriverLocal})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := LaunchSpec{Executable: filepath.Join(dir, "fakebun"), Arguments: []string{"run", "server.ts", "--port", "8080"}, Environment: []string{"MODE=test"}, WorkingDirectory: dir}
+	want := LaunchSpec{Executable: filepath.Join(dir, "fakebun"), Arguments: []string{"run", filepath.Join(resolvedDir, "server.ts"), "--port", "8080"}, Environment: []string{"MODE=test"}, WorkingDirectory: dir}
 	if !reflect.DeepEqual(launch, want) {
 		t.Fatalf("direct launch %+v, want %+v", launch, want)
 	}
 
+	// In a container the entry is a path inside the image and is not checked.
+	containerArguments := []string{"run", "server.ts", "--port", "8080"}
 	launch, err = runner.Prepare(ctx, spec(p), Placement{Driver: DriverDocker})
-	if err != nil || launch.Image != "oven/bun:1" || launch.Executable != "fakebun" || !reflect.DeepEqual(launch.Arguments, want.Arguments) {
+	if err != nil || launch.Image != "oven/bun:1" || launch.Executable != "fakebun" || !reflect.DeepEqual(launch.Arguments, containerArguments) {
 		t.Fatalf("container launch %+v, %v", launch, err)
 	}
 
@@ -326,4 +340,118 @@ func TestRunRefusesWhatItCannotDo(t *testing.T) {
 	if _, err := runner.Run(ctx, RunSpec{Program: missing}); !errors.As(err, &none) {
 		t.Fatalf("want NoInterpreterError, got %v", err)
 	}
+}
+
+func TestRunDoesNotLeakTheHostEnvironment(t *testing.T) {
+	t.Setenv("WORKLOAD_HOST_SECRET", "leaked")
+	runner := newShellRunner(t)
+	p := shellProgram(t, "env")
+	p.Environment = []string{"MODE=test"}
+	result, err := runner.Run(context.Background(), RunSpec{Program: p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := strings.Fields(string(result.Stdout))
+	if strings.Contains(string(result.Stdout), "WORKLOAD_HOST_SECRET") || !containsString(env, "MODE=test") || !containsString(env, "PATH=/usr/bin:/bin") {
+		t.Fatalf("environment %q", result.Stdout)
+	}
+
+	// Opting in adds the host environment; the program's entries still win.
+	p.Environment = []string{"MODE=test", "WORKLOAD_HOST_SECRET=overridden"}
+	result, err = runner.Run(context.Background(), RunSpec{Program: p, InheritEnvironment: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env = strings.Fields(string(result.Stdout))
+	if !containsString(env, "WORKLOAD_HOST_SECRET=overridden") || !containsString(env, "MODE=test") || !containsString(env, "PATH="+os.Getenv("PATH")) {
+		t.Fatalf("inherited environment %q", result.Stdout)
+	}
+}
+
+func TestRunPathStartsWithTheInterpreterDirectory(t *testing.T) {
+	if got := runEnvironment(false, "/opt/homebrew/bin/node", nil); !reflect.DeepEqual(got, []string{"PATH=/opt/homebrew/bin:/usr/bin:/bin"}) {
+		t.Fatalf("environment %q", got)
+	}
+	if got := runEnvironment(false, "/usr/bin/python3", []string{"PATH=/custom"}); !reflect.DeepEqual(got, []string{"PATH=/usr/bin:/bin", "PATH=/custom"}) {
+		t.Fatalf("environment %q", got)
+	}
+}
+
+func TestRunKeepsEntryInsideWorkingDirectory(t *testing.T) {
+	runner := newShellRunner(t)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "evil.sh"), []byte("echo escaped\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	for name, content := range map[string]string{"ok.sh": "echo ok\n", ".hidden.sh": "echo hidden\n", "lib/inner.sh": "echo inner\n"} {
+		path := filepath.Join(work, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(outside, "evil.sh"), filepath.Join(work, "escape.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(work, "outdir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("lib/inner.sh", filepath.Join(work, "link.sh")); err != nil {
+		t.Fatal(err)
+	}
+	program := func(entry string) Program {
+		return Program{Language: "shell", Interpreters: []InterpreterChoice{{Name: "sh"}}, Entry: entry, WorkingDirectory: work}
+	}
+	for _, entry := range []string{
+		"../" + filepath.Base(outside) + "/evil.sh", "lib/../../evil.sh", filepath.Join(outside, "evil.sh"),
+		".hidden.sh", "lib/.hidden.sh", `lib\inner.sh`, "./ok.sh", "escape.sh", "outdir/evil.sh", "lib", "missing.sh",
+	} {
+		result, err := runner.Run(context.Background(), RunSpec{Program: program(entry)})
+		if err == nil {
+			t.Fatalf("entry %q: want error, ran with %q", entry, result.Stdout)
+		}
+	}
+	for entry, want := range map[string]string{"ok.sh": "ok\n", "lib/inner.sh": "inner\n", "link.sh": "inner\n"} {
+		result, err := runner.Run(context.Background(), RunSpec{Program: program(entry)})
+		if err != nil || string(result.Stdout) != want {
+			t.Fatalf("entry %q: %+v, %v", entry, result, err)
+		}
+	}
+
+	// The local driver refuses an escaping entry when it validates and prepares.
+	raw, err := json.Marshal(program("../evil.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Spec{AssignmentID: "a", ID: "i", Type: "program", Driver: DriverLocal, DesiredState: DesiredRunning, Revision: 1, Configuration: raw}
+	if err = runner.Validate(context.Background(), s); err == nil {
+		t.Fatal("Validate: want error for an escaping entry")
+	}
+	raw, _ = json.Marshal(program("escape.sh"))
+	s.Configuration = raw
+	if _, err = runner.Prepare(context.Background(), s, Placement{Driver: DriverLocal}); err == nil {
+		t.Fatal("Prepare: want error for a symlink leading outside")
+	}
+	container := program("../evil.sh")
+	container.Image = "example/hooks@sha256:abc"
+	raw, _ = json.Marshal(container)
+	s.Configuration, s.Driver = raw, DriverDocker
+	if err = runner.Validate(context.Background(), s); err != nil {
+		t.Fatalf("container Validate keeps the entry: %v", err)
+	}
+	if _, err = runner.Prepare(context.Background(), s, Placement{Driver: DriverDocker}); err != nil {
+		t.Fatalf("container launches keep their entry: %v", err)
+	}
+}
+
+func containsString(values []string, want string) bool {
+	for _, v := range values {
+		if v == want {
+			return true
+		}
+	}
+	return false
 }

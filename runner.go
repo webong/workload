@@ -14,15 +14,19 @@ import (
 type Program struct {
 	Language     string              `json:"language"`
 	Interpreters []InterpreterChoice `json:"interpreters"`
-	// Entry is the program file. On the host it is resolved against
-	// WorkingDirectory; in a container it is a path inside the image.
+	// Entry is the program file. On the host it is a relative path inside
+	// WorkingDirectory, with no hidden segments, that resolves through any
+	// symlinks to a regular file inside WorkingDirectory; the launch gets the
+	// resolved absolute path. In a container it is a path inside the image.
 	Entry string `json:"entry,omitempty"`
 	// Source is inline program text, run through the interpreter's
 	// EvalArguments. Set Entry or Source, not both.
 	Source string `json:"source,omitempty"`
 	// Arguments are passed to the program after its file or source.
 	Arguments []string `json:"arguments,omitempty"`
-	// Environment entries are KEY=value and are added to the host environment.
+	// Environment entries are KEY=value. Runs add them to a minimal environment
+	// (see RunSpec.InheritEnvironment); the local driver adds them to the host
+	// environment.
 	Environment      []string `json:"environment,omitempty"`
 	WorkingDirectory string   `json:"working_directory,omitempty"`
 	// Image replaces the profile's image in container launches, for example an
@@ -95,7 +99,13 @@ func (r *Runner) Validate(_ context.Context, s Spec) error {
 	if err != nil {
 		return err
 	}
-	return p.validate(r.interpreters)
+	if err = p.validate(r.interpreters); err != nil {
+		return err
+	}
+	if s.Driver == DriverLocal && p.Entry != "" {
+		return checkEntryName(p.Entry)
+	}
+	return nil
 }
 
 func (r *Runner) Prepare(ctx context.Context, s Spec, placement Placement) (LaunchSpec, error) {
@@ -125,6 +135,11 @@ func (r *Runner) prepare(ctx context.Context, p Program, direct bool) (LaunchSpe
 			return LaunchSpec{}, Interpreter{}, err
 		}
 		launch.Executable = chosen.Path
+		if p.Entry != "" {
+			if p.Entry, err = resolveEntry(p.WorkingDirectory, p.Entry); err != nil {
+				return LaunchSpec{}, Interpreter{}, err
+			}
+		}
 	case p.Image != "":
 		profile, _ := r.interpreters.Profile(p.Interpreters[0].Name)
 		chosen = Interpreter{Profile: profile, Image: p.Image}
