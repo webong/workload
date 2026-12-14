@@ -212,6 +212,10 @@ jobs:
           for m in 32m 48m 64m 96m 128m; do probe --memory $m; done
           for p in 16 32 64 128; do probe --pids-limit $p; done
           probe --network none --read-only --memory 64m --pids-limit 64
+          for p in 32 64; do
+            n=$(docker run --rm --pids-limit $p busybox:1.36.1 sh -c 'i=0; while [ $i -lt 100 ]; do sleep 60 & i=$((i+1)); done; sleep 1; ls -d /proc/[0-9]* | wc -l' 2>&1 | tail -1)
+            echo "GUEST pids-limit $p: processes inside after starting 100 = $n"
+          done
 
       - name: Conformance on gVisor
         env:
