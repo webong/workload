@@ -20,8 +20,8 @@ import (
 )
 
 // The restart tests below run the EngineDriver on every engine this host has: Docker,
-// Podman and Apple Container. An unavailable engine is skipped, except Podman when
-// WORKLOAD_TEST_REQUIRE_PODMAN is set. The binaries are chosen as in the engines' own
+// Podman and Apple Container. An unavailable engine is skipped, except Docker when
+// WORKLOAD_TEST_REQUIRE_DOCKER is set and Podman when WORKLOAD_TEST_REQUIRE_PODMAN is. The binaries are chosen as in the engines' own
 // tests (WORKLOAD_TEST_DOCKER_BINARY, WORKLOAD_TEST_PODMAN_BINARY,
 // WORKLOAD_TEST_APPLE_CONTAINER_BINARY), and only the outside actor's kill and stop use
 // the CLI directly; everything else goes through the engine.
@@ -65,6 +65,7 @@ func restartEngineFor(t *testing.T, driver string) restartEngine {
 			e.prefix = []string{"--context", cfg.Context}
 		}
 		e.engine = ocidocker.New(cfg)
+		required = os.Getenv("WORKLOAD_TEST_REQUIRE_DOCKER") != ""
 	case workload.DriverPodman:
 		e.binary = envOr("WORKLOAD_TEST_PODMAN_BINARY", "podman")
 		cfg := podman.Config{Binary: e.binary, Connection: os.Getenv("WORKLOAD_TEST_PODMAN_CONNECTION")}

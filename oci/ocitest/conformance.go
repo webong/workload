@@ -37,6 +37,9 @@ type Harness struct {
 	Shell bool
 	// Timeout bounds each subtest. Default 2 minutes.
 	Timeout time.Duration
+	// Boundary, when set, is the boundary the engine must report: "container", or
+	// "kernel" when its runtime is gVisor or a virtual machine.
+	Boundary string
 }
 
 // Run runs the conformance suite.
@@ -93,6 +96,9 @@ func testObserve(t *testing.T, h Harness) {
 	}
 	if obs.Boundary != "container" && obs.Boundary != "kernel" {
 		t.Fatalf("boundary %q is not an engine boundary", obs.Boundary)
+	}
+	if h.Boundary != "" && obs.Boundary != h.Boundary {
+		t.Fatalf("boundary is %q, want %q", obs.Boundary, h.Boundary)
 	}
 	if !obs.Has(oci.CapContainer) {
 		t.Fatal("engine does not declare container.lifecycle")

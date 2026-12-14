@@ -221,7 +221,8 @@ func dockerBinary() string {
 	return "docker"
 }
 
-// RequireDocker skips the test unless a Docker daemon answers.
+// requireDocker skips the test unless a Docker daemon answers, or fails it when
+// WORKLOAD_TEST_REQUIRE_DOCKER is set.
 func requireDocker(t *testing.T) docker.Config {
 	t.Helper()
 	if testing.Short() {
@@ -235,6 +236,9 @@ func requireDocker(t *testing.T) docker.Config {
 		args = append([]string{"--context", cfg.Context}, args...)
 	}
 	if out, err := exec.CommandContext(ctx, cfg.Binary, args...).CombinedOutput(); err != nil {
+		if os.Getenv("WORKLOAD_TEST_REQUIRE_DOCKER") != "" {
+			t.Fatalf("Docker is required but unavailable: %v: %s", err, strings.TrimSpace(string(out)))
+		}
 		t.Skipf("Docker is unavailable: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return cfg
@@ -261,6 +265,7 @@ func TestDockerConformance(t *testing.T) {
 		ExecOutput:    "hello\n",
 		Shell:         true,
 		Timeout:       3 * time.Minute,
+		Boundary:      os.Getenv("WORKLOAD_TEST_BOUNDARY"),
 	})
 }
 
