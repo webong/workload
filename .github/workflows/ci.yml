@@ -229,6 +229,8 @@ jobs:
             set -e
             echo "GUEST pids-limit $p: rc=$rc $(printf '%s\n' "$out" | grep -c '^forked') forks; last: $(printf '%s\n' "$out" | tail -2 | tr '\n' '|')"
           done
+          echo "probe done; failing on purpose so the result is reported"
+          exit 1
 
       - name: Conformance on gVisor
         env:
