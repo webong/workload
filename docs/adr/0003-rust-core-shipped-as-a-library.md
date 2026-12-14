@@ -164,6 +164,17 @@ out. They are derived from the assignment and lease contract and from today's
 reconciler, restart and recovery tests. `workload.driver/v1` has fixtures as well.
 During the migration the Go implementation and the Rust core must both pass them.
 
+The first set is `testdata/v1/core.json` (`workload.core/v1`). Each scenario is a
+list of reconciliation passes. A pass sets the time, the snapshot, events on
+instances (exit, unhealthy), resumes and scripted driver and policy answers, and
+compares the actions taken (start, stop, decide) in order within each assignment,
+the last reported state of each assignment, the published endpoints and the
+handles still held. It covers snapshots, leases, replacement, restart decisions and
+holds, confirmed and uncertain stops, partial starts and shutdown. The Go test
+`TestCoreFixtures` replays it against the reconciler with a controlled clock.
+Adoption fixtures wait for the adoption question below; driver fixtures come with
+`workload.driver/v1`.
+
 ### 8. Restarts are not retries
 
 Workload keeps assigned instances running and asks the host about restarts. It
@@ -204,7 +215,8 @@ them.
 1. Define `workload.driver/v1` and its conformance kit, and run the Go `oci` code
    as a driver guest through Ext's plugin host against the kit, beside the current
    Go manager.
-2. Write the fixtures and make the Go implementation pass them.
+2. Write the fixtures and make the Go implementation pass them. Started with
+   `testdata/v1/core.json`; adoption and driver fixtures remain.
 3. In Ext: add the Rust bindings, make the static libraries embeddable and settle
    orphan adoption (webong/ext#320, #321 and #322).
 4. Build the Rust core and its C interface against the fixtures, with the built-in
