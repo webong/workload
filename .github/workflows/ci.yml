@@ -211,6 +211,17 @@ jobs:
           test "$("$RUNNER_TEMP/bin/podman" info --format '{{.Host.OCIRuntime.Name}}')" = runsc
           "$RUNNER_TEMP/bin/podman" run --rm docker.io/library/busybox:1.36.1 dmesg | head -3
 
+      - name: Probe gVisor limits (temporary)
+        if: matrix.engine == 'docker'
+        run: |
+          probe() { if out=$(docker run --rm "$@" busybox:1.36.1 true 2>&1); then echo "OK   $*"; else echo "FAIL $* :: ${out:0:160}"; fi; }
+          probe
+          probe --network none
+          probe --read-only
+          for m in 32m 48m 64m 96m 128m; do probe --memory $m; done
+          for p in 16 32 64 128; do probe --pids-limit $p; done
+          probe --network none --read-only --memory 64m --pids-limit 64
+
       - name: Conformance on gVisor
         env:
           WORKLOAD_TEST_REQUIRE_DOCKER: '1'
