@@ -54,6 +54,8 @@ type Reconciler struct {
 	failures       map[string]string
 	lastAssignment time.Time
 	restarts       restarts
+	// now is the reconciler's clock. Tests replace it to replay fixtures.
+	now func() time.Time
 }
 
 func NewReconciler(config ReconcilerConfig, control ControlPlane, driver Starter, router Endpoints, logger Logger) (*Reconciler, error) {
@@ -79,6 +81,7 @@ func NewReconciler(config ReconcilerConfig, control ControlPlane, driver Starter
 		processes: make(map[string]*managedProcess),
 		failures:  make(map[string]string),
 		restarts:  newRestarts(config.Restart),
+		now:       time.Now,
 	}, nil
 }
 
@@ -105,7 +108,7 @@ func (r *Reconciler) Run(ctx context.Context) error {
 				continue
 			}
 			if !p.spec.LeaseUntil.IsZero() {
-				if d := time.Until(p.spec.LeaseUntil); d < wait {
+				if d := p.spec.LeaseUntil.Sub(r.now()); d < wait {
 					wait = d
 				}
 			}
@@ -151,7 +154,7 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 	cancel()
 	if err != nil {
 		r.logger.Error("Failed to load provisioned assignments: %v", err)
-		r.expireIndividualLeases()
+		r.expireIndividualLeases(true)
 		r.expireAssignments()
 		return nil
 	}
@@ -160,13 +163,13 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 	for _, spec := range specifications {
 		if err := spec.Validate(); err != nil {
 			r.logger.Error("Invalid assignment snapshot: %v", err)
-			r.expireIndividualLeases()
+			r.expireIndividualLeases(true)
 			r.expireAssignments()
 			return nil
 		}
 		if seen[spec.AssignmentID] {
 			r.logger.Error("Duplicate assignment %s", spec.AssignmentID)
-			r.expireIndividualLeases()
+			r.expireIndividualLeases(true)
 			r.expireAssignments()
 			return nil
 		}
@@ -176,7 +179,7 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 	// Stopped assignments have no runtime resource in the desired snapshot.
 	running := make([]Spec, 0, len(specifications))
 	for _, spec := range specifications {
-		if spec.DesiredState == DesiredRunning && (spec.LeaseUntil.IsZero() || time.Now().Before(spec.LeaseUntil)) {
+		if spec.DesiredState == DesiredRunning && (spec.LeaseUntil.IsZero() || r.now().Before(spec.LeaseUntil)) {
 			running = append(running, spec)
 		}
 	}
@@ -186,8 +189,9 @@ func (r *Reconciler) reconcile(ctx context.Context) error {
 			current.spec.LeaseUntil = spec.LeaseUntil
 		}
 	}
-	r.expireIndividualLeases()
-	r.lastAssignment = time.Now()
+	// The process loop below retries stops that are already under way.
+	r.expireIndividualLeases(false)
+	r.lastAssignment = r.now()
 	if leaderID == r.config.NodeID {
 		r.logger.Debug("Worker %s is the active provisioning placement leader", r.config.NodeID)
 	}
@@ -286,13 +290,13 @@ func (r *Reconciler) start(ctx context.Context, spec Spec) (*managedProcess, err
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if !spec.LeaseUntil.IsZero() && !time.Now().Before(spec.LeaseUntil) {
+	if !spec.LeaseUntil.IsZero() && !r.now().Before(spec.LeaseUntil) {
 		return nil, fmt.Errorf("assignment lease expired")
 	}
 	startCtx, startCancel := context.WithTimeout(ctx, r.nextDeadline(r.config.StartTimeout))
 	if !spec.LeaseUntil.IsZero() {
 		var leaseCancel context.CancelFunc
-		startCtx, leaseCancel = context.WithDeadline(startCtx, spec.LeaseUntil)
+		startCtx, leaseCancel = context.WithTimeout(startCtx, spec.LeaseUntil.Sub(r.now()))
 		defer leaseCancel()
 	}
 	defer startCancel()
@@ -332,7 +336,7 @@ func (r *Reconciler) start(ctx context.Context, spec Spec) (*managedProcess, err
 	delete(r.failures, instanceID)
 	managed := &managedProcess{instanceID: instanceID, spec: spec, process: process}
 	r.processes[instanceID] = managed
-	if ctx.Err() != nil || (!spec.LeaseUntil.IsZero() && !time.Now().Before(spec.LeaseUntil)) {
+	if ctx.Err() != nil || (!spec.LeaseUntil.IsZero() && !r.now().Before(spec.LeaseUntil)) {
 		managed.stopping = true
 		if r.stop(managed) {
 			delete(r.processes, instanceID)
@@ -448,7 +452,7 @@ func (r *Reconciler) report(ctx context.Context, managed *managedProcess, state 
 }
 
 func (r *Reconciler) expireAssignments() {
-	if !r.lastAssignment.IsZero() && time.Since(r.lastAssignment) >= r.config.CoordinationLease {
+	if !r.lastAssignment.IsZero() && r.now().Sub(r.lastAssignment) >= r.config.CoordinationLease {
 		r.logger.Warn("Assignment lease expired; stopping local workloads")
 		r.shutdown()
 	}
@@ -462,7 +466,7 @@ func sameExecution(a, b Spec) bool {
 func (r *Reconciler) nextDeadline(limit time.Duration) time.Duration {
 	for _, p := range r.processes {
 		if !p.stopping && !p.spec.LeaseUntil.IsZero() {
-			d := time.Until(p.spec.LeaseUntil)
+			d := p.spec.LeaseUntil.Sub(r.now())
 			if d < limit {
 				limit = d
 			}
@@ -473,9 +477,13 @@ func (r *Reconciler) nextDeadline(limit time.Duration) time.Duration {
 	}
 	return limit
 }
-func (r *Reconciler) expireIndividualLeases() {
+
+// expireIndividualLeases stops instances whose lease has ended. With
+// retryStopping it also retries stops already under way, for passes that have no
+// usable snapshot and so no process loop; a pass tries each stop once.
+func (r *Reconciler) expireIndividualLeases(retryStopping bool) {
 	for id, p := range r.processes {
-		if p.stopping || (!p.spec.LeaseUntil.IsZero() && !time.Now().Before(p.spec.LeaseUntil)) {
+		if (retryStopping && p.stopping) || (!p.stopping && !p.spec.LeaseUntil.IsZero() && !r.now().Before(p.spec.LeaseUntil)) {
 			if r.stop(p) {
 				delete(r.processes, id)
 				r.failed(p)
@@ -518,7 +526,7 @@ func (r *Reconciler) recoveryDesired(desired []Spec) []Spec {
 func (r *Reconciler) nextDeadlineExcept(limit time.Duration, except string) time.Duration {
 	for id, p := range r.processes {
 		if id != except && !p.stopping && !p.spec.LeaseUntil.IsZero() {
-			if d := time.Until(p.spec.LeaseUntil); d < limit {
+			if d := p.spec.LeaseUntil.Sub(r.now()); d < limit {
 				limit = d
 			}
 		}

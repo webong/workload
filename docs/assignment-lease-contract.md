@@ -152,4 +152,6 @@ owns any durable retry/report outbox and its policy for unresolved ownership.
 
 The existing Manager, Reconciler and real-runtime test suites exercise snapshot
 validation, lease renewal/expiry, replacement, resource recovery and retryable
-shutdown. No PHP runtime, Composer package or database service is required.
+shutdown. The language-independent fixtures in `testdata/v1/core.json`
+(`workload.core/v1`) state the same rules as passes of inputs and expected actions;
+where code and a fixture disagree, the fixture decides. No PHP runtime, Composer package or database service is required.

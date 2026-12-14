@@ -151,7 +151,7 @@ func (r *Reconciler) mayStart(ctx context.Context, spec Spec) bool {
 		r.restarts.counts[id] = f
 		r.decide(ctx, f)
 	}
-	if h, ok := r.restarts.held[id]; ok && h.action == RestartDefer && !time.Now().Before(h.until) {
+	if h, ok := r.restarts.held[id]; ok && h.action == RestartDefer && !r.now().Before(h.until) {
 		delete(r.restarts.held, id)
 		h.failure.Spec = spec
 		r.decide(ctx, h.failure)
@@ -188,7 +188,7 @@ func (r *Reconciler) decide(ctx context.Context, f Failure) {
 		if wait <= 0 {
 			wait = r.config.PollInterval
 		}
-		r.restarts.held[f.Spec.AssignmentID] = hold{failure: f, action: RestartDefer, until: time.Now().Add(wait)}
+		r.restarts.held[f.Spec.AssignmentID] = hold{failure: f, action: RestartDefer, until: r.now().Add(wait)}
 	default: // RestartDeny, and anything unknown fails closed
 		r.restarts.held[f.Spec.AssignmentID] = hold{failure: f, action: RestartDeny}
 	}
@@ -199,7 +199,7 @@ func (r *Reconciler) decide(ctx context.Context, f Failure) {
 func (r *Reconciler) nextRestart(wait time.Duration) time.Duration {
 	for _, h := range r.restarts.held {
 		if h.action == RestartDefer {
-			if d := time.Until(h.until); d < wait {
+			if d := h.until.Sub(r.now()); d < wait {
 				wait = d
 			}
 		}

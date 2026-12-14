@@ -1,0 +1,323 @@
+{
+  "contract": "workload.core/v1",
+  "about": "The core's behaviour, independent of language. Every implementation of workload's core replays these scenarios; where code and a fixture disagree, the fixture decides. Each step sets the time (seconds after epoch), an optional complete snapshot (omitted means unchanged), events on current instances (exit, unhealthy), resumes, and persistent scripted answers: start (ok, fail, partial), stop (ok, fail, unconfirmed) and restart decisions (permit, defer, deny). It then runs one reconciliation pass, or a shutdown, and compares: actions (start, stop, decide) in order within each assignment, the order across assignments being free; status, the last reported state of every assignment reported so far; published, the assignments advertising endpoints; and instances, the assignments whose runtime handle is still held. Leases are seconds after epoch; an assignment without one has no lease. Every started instance has one endpoint. A scenario with restart_policy set has a policy that answers permit unless told otherwise; without it, failed assignments are relaunched at once and no decide action occurs.",
+  "epoch": "2030-01-01T00:00:00Z",
+  "scenarios": [
+    {
+      "name": "starts-running-assignments",
+      "about": "Each running assignment with a live lease gets one instance, which is published once running.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}, {"id": "b", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}, {"op": "start", "assignment": "b", "revision": 1}],
+                    "status": {"a": "running", "b": "running"}, "published": ["a", "b"], "instances": ["a", "b"]}}
+      ]
+    },
+    {
+      "name": "desired-stopped-is-not-started",
+      "about": "A stopped assignment has no runtime resource.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "desired": "stopped", "lease": 60}],
+         "expect": {"actions": [], "status": {}, "published": [], "instances": []}}
+      ]
+    },
+    {
+      "name": "expired-assignment-is-not-started",
+      "about": "An assignment whose lease has already passed is never started.",
+      "steps": [
+        {"time": 10, "snapshot": [{"id": "a", "lease": 5}],
+         "expect": {"actions": [], "status": {}, "instances": []}}
+      ]
+    },
+    {
+      "name": "new-revision-replaces-the-instance",
+      "about": "Changing the revision stops the old instance before starting the new one.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "revision": 1, "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "snapshot": [{"id": "a", "revision": 2, "lease": 60}],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "start", "assignment": "a", "revision": 2}],
+                    "status": {"a": "running"}, "published": ["a"], "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "new-configuration-replaces-the-instance",
+      "about": "Changing the configuration, with the same revision, also replaces the instance.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60, "config": {"message": "one"}}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "snapshot": [{"id": "a", "lease": 60, "config": {"message": "two"}}],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "start", "assignment": "a", "revision": 1}],
+                    "status": {"a": "running"}}}
+      ]
+    },
+    {
+      "name": "lease-renewal-does-not-restart",
+      "about": "Extending only the lease keeps the running instance.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 30, "snapshot": [{"id": "a", "lease": 120}],
+         "expect": {"actions": [], "status": {"a": "running"}, "instances": ["a"]}},
+        {"time": 90, "about": "the renewed lease is still live",
+         "expect": {"actions": [], "status": {"a": "running"}, "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "lease-expiry-stops-and-does-not-restart",
+      "about": "At expiry the instance is withdrawn and stopped, and the expired snapshot never starts it again.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 10}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 10,
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stopped"}, "published": [], "instances": []}},
+        {"time": 20,
+         "expect": {"actions": [], "status": {"a": "stopped"}, "instances": []}}
+      ]
+    },
+    {
+      "name": "lease-expiry-wins-over-the-restart-policy",
+      "about": "An instance that exits as its lease ends is stopped and not relaunched, and the policy is not asked.",
+      "config": {"restart_policy": true},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 10}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 10, "exit": ["a"],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stopped"}, "instances": []}}
+      ]
+    },
+    {
+      "name": "removal-stops-only-the-removed-assignment",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}, {"id": "b", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}, {"op": "start", "assignment": "b", "revision": 1}]}},
+        {"time": 1, "snapshot": [{"id": "b", "lease": 60}],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}],
+                    "status": {"a": "stopped", "b": "running"}, "published": ["b"], "instances": ["b"]}}
+      ]
+    },
+    {
+      "name": "empty-snapshot-stops-everything",
+      "about": "A valid empty snapshot requests that everything stop.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "snapshot": [],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stopped"}, "instances": []}}
+      ]
+    },
+    {
+      "name": "invalid-snapshot-keeps-the-previous-state",
+      "about": "A malformed or duplicate snapshot changes nothing, and does not extend leases either.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "about": "duplicate assignment", "snapshot": [{"id": "a", "lease": 600}, {"id": "a", "lease": 600}],
+         "expect": {"actions": [], "status": {"a": "running"}, "instances": ["a"]}},
+        {"time": 2, "about": "invalid revision", "snapshot": [{"id": "a", "revision": -1, "lease": 600}],
+         "expect": {"actions": [], "status": {"a": "running"}, "instances": ["a"]}},
+        {"time": 60, "about": "the original lease still ends",
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stopped"}, "instances": []}}
+      ]
+    },
+    {
+      "name": "unavailable-snapshot-stops-after-the-coordination-lease",
+      "about": "When snapshots cannot be fetched, instances keep running until the coordination lease since the last good snapshot ends.",
+      "config": {"coordination_lease": 30},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 3600}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 10, "snapshot_error": true,
+         "expect": {"actions": [], "status": {"a": "running"}, "instances": ["a"]}},
+        {"time": 30, "snapshot_error": true,
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stopped"}, "instances": []}}
+      ]
+    },
+    {
+      "name": "exit-is-relaunched-by-default",
+      "about": "Without a policy, an exited instance is cleaned up and relaunched in the same pass.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "exit": ["a"],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "start", "assignment": "a", "revision": 1}],
+                    "status": {"a": "running"}, "published": ["a"], "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "exited-instance-with-failed-cleanup-is-not-relaunched",
+      "about": "Until cleanup of an exited instance is confirmed, its handle is kept and nothing replaces it.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "exit": ["a"], "stop": {"a": "fail"},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stop-failed"}, "published": [], "instances": ["a"]}},
+        {"time": 2, "stop": {"a": "ok"},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "start", "assignment": "a", "revision": 1}],
+                    "status": {"a": "running"}, "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "stop-failure-blocks-replacement",
+      "about": "A failed stop withdraws the endpoints, keeps the handle, is retried every pass, and nothing replaces the instance until the stop is confirmed.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "revision": 1, "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "snapshot": [{"id": "a", "revision": 2, "lease": 60}], "stop": {"a": "fail"},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stop-failed"}, "published": [], "instances": ["a"]}},
+        {"time": 2,
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stop-failed"}, "instances": ["a"]}},
+        {"time": 3, "stop": {"a": "ok"},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "start", "assignment": "a", "revision": 2}],
+                    "status": {"a": "running"}, "published": ["a"], "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "unconfirmed-stop-is-a-failure",
+      "about": "A stop that returns without confirmed termination counts as failed.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "snapshot": [], "stop": {"a": "unconfirmed"},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stop-failed"}, "instances": ["a"]}},
+        {"time": 2, "stop": {"a": "ok"},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}], "status": {"a": "stopped"}, "instances": []}}
+      ]
+    },
+    {
+      "name": "failed-start-is-retried",
+      "about": "A start that fails leaves no handle, is reported failed, and is tried again on the next pass.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}], "start": {"a": "fail"},
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}], "status": {"a": "failed"}, "instances": []}},
+        {"time": 1, "start": {"a": "ok"},
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}], "status": {"a": "running"}, "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "partial-start-keeps-the-handle",
+      "about": "A start that created a resource but could not confirm readiness keeps the handle, unpublished, and stops it before starting again.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}], "start": {"a": "partial"},
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}], "status": {"a": "failed"}, "published": [], "instances": ["a"]}},
+        {"time": 1, "start": {"a": "ok"},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "start", "assignment": "a", "revision": 1}],
+                    "status": {"a": "running"}, "published": ["a"], "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "denied-restart-holds-until-resume",
+      "about": "The policy is asked only after cleanup; a denied assignment is held, without endpoints, until resumed.",
+      "config": {"restart_policy": true},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 3600}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "exit": ["a"], "decisions": {"a": {"action": "deny"}},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "exited", "failures": 1}],
+                    "status": {"a": "held"}, "published": [], "instances": []}},
+        {"time": 2,
+         "expect": {"actions": [], "status": {"a": "held"}, "instances": []}},
+        {"time": 3, "resume": ["a"],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}], "status": {"a": "running"}, "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "deferred-restart-asks-again-later",
+      "config": {"restart_policy": true},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 3600}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "exit": ["a"], "decisions": {"a": {"action": "defer", "retry_after": 10}},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "exited", "failures": 1}],
+                    "status": {"a": "held"}, "instances": []}},
+        {"time": 5,
+         "expect": {"actions": [], "status": {"a": "held"}}},
+        {"time": 11, "decisions": {"a": {"action": "permit"}},
+         "expect": {"actions": [{"op": "decide", "assignment": "a", "reason": "exited", "failures": 1}, {"op": "start", "assignment": "a", "revision": 1}],
+                    "status": {"a": "running"}, "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "failures-are-counted-until-resume",
+      "about": "The policy sees how many times this execution has failed on this node; resuming resets the count.",
+      "config": {"restart_policy": true},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 3600}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "exit": ["a"],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "exited", "failures": 1}, {"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 2, "exit": ["a"],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "exited", "failures": 2}, {"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 3, "exit": ["a"], "decisions": {"a": {"action": "deny"}},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "exited", "failures": 3}], "status": {"a": "held"}}},
+        {"time": 4, "resume": ["a"], "decisions": {"a": {"action": "permit"}},
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}], "status": {"a": "running"}}},
+        {"time": 5, "exit": ["a"],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "exited", "failures": 1}, {"op": "start", "assignment": "a", "revision": 1}]}}
+      ]
+    },
+    {
+      "name": "hold-survives-lease-renewal-and-ends-with-a-new-execution",
+      "config": {"restart_policy": true},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "revision": 1, "lease": 100}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "exit": ["a"], "decisions": {"a": {"action": "deny"}},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "exited", "failures": 1}], "status": {"a": "held"}}},
+        {"time": 2, "snapshot": [{"id": "a", "revision": 1, "lease": 200}],
+         "expect": {"actions": [], "status": {"a": "held"}, "instances": []}},
+        {"time": 3, "snapshot": [{"id": "a", "revision": 2, "lease": 200}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 2}], "status": {"a": "running"}, "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "removing-a-held-assignment-forgets-the-hold",
+      "config": {"restart_policy": true},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 3600}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "exit": ["a"], "decisions": {"a": {"action": "deny"}},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "exited", "failures": 1}]}},
+        {"time": 2, "snapshot": [],
+         "expect": {"actions": [], "instances": []}},
+        {"time": 3, "snapshot": [{"id": "a", "lease": 3600}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}], "status": {"a": "running"}}}
+      ]
+    },
+    {
+      "name": "unhealthy-instance-is-stopped-before-the-decision",
+      "config": {"restart_policy": true},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 3600}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}]}},
+        {"time": 1, "unhealthy": ["a"],
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "decide", "assignment": "a", "reason": "unhealthy", "failures": 1}, {"op": "start", "assignment": "a", "revision": 1}],
+                    "status": {"a": "running"}, "instances": ["a"]}}
+      ]
+    },
+    {
+      "name": "failed-start-is-decided-too",
+      "about": "A failed start is put to the policy on the next pass.",
+      "config": {"restart_policy": true},
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 3600}], "start": {"a": "fail"}, "decisions": {"a": {"action": "deny"}},
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}], "status": {"a": "failed"}, "instances": []}},
+        {"time": 1,
+         "expect": {"actions": [{"op": "decide", "assignment": "a", "reason": "start", "failures": 1}], "status": {"a": "held"}, "instances": []}}
+      ]
+    },
+    {
+      "name": "shutdown-stops-everything-and-retains-failures",
+      "about": "Shutdown stops every instance, reports every failure, and keeps unresolved handles so a later shutdown can retry them.",
+      "steps": [
+        {"time": 0, "snapshot": [{"id": "a", "lease": 60}, {"id": "b", "lease": 60}],
+         "expect": {"actions": [{"op": "start", "assignment": "a", "revision": 1}, {"op": "start", "assignment": "b", "revision": 1}]}},
+        {"time": 1, "shutdown": true, "stop": {"b": "fail"},
+         "expect": {"actions": [{"op": "stop", "assignment": "a"}, {"op": "stop", "assignment": "b"}], "shutdown_error": true,
+                    "status": {"a": "stopped", "b": "stop-failed"}, "published": [], "instances": ["b"]}},
+        {"time": 2, "shutdown": true, "stop": {"b": "ok"},
+         "expect": {"actions": [{"op": "stop", "assignment": "b"}], "shutdown_error": false,
+                    "status": {"a": "stopped", "b": "stopped"}, "instances": []}}
+      ]
+    }
+  ]
+}
