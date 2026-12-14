@@ -70,7 +70,8 @@ A release contains:
 Workload is not published as a Rust crate. Consumers need no Rust toolchain and no
 runtime dependency. Ext's libraries are linked in statically, with hidden symbols,
 so only `workload_*` is exported and a host that loads its own copy of Ext does not
-clash with workload's.
+clash with workload's. Ledger and Agenda cannot be linked that way yet
+([webong/ext#321](https://github.com/webong/ext/issues/321)).
 
 ### 3. The C interface follows Ext's
 
@@ -101,7 +102,7 @@ installs no signal handlers, and `workload_close` joins every thread it started.
 
 The core reaches them through a Rust binding to Ext's C headers. `pkg/ext-rust`
 today provides the plugin SDK and an engine crate; a ledger binding is to be added
-there.
+there ([webong/ext#320](https://github.com/webong/ext/issues/320)).
 
 ### 5. Drivers are guests behind `workload.driver/v1`
 
@@ -156,9 +157,19 @@ them.
   `ledgerfinder` remain the reference until then.
 - The README's "uses only the standard library" stops being true of the Go module
   once it becomes a binding. That is a breaking change, made in a new major version.
-- Ext needs work: a Rust ledger binding, an answer for adopting orphans (below),
-  and Windows support in plugin's subprocess backend before bundled drivers run on
-  Windows. The local driver runs on Windows through ledger's job objects.
+- Ext needs work, tracked in its repository:
+  - a Rust binding for ledger and Agenda ([webong/ext#320](https://github.com/webong/ext/issues/320));
+  - static ledger and Agenda libraries that link into another shared library without
+    exporting their symbols ([webong/ext#321](https://github.com/webong/ext/issues/321));
+  - adopting orphans in ledger's supervisor, below
+    ([webong/ext#322](https://github.com/webong/ext/issues/322));
+  - Windows support in plugin's subprocess backend, before bundled drivers run on
+    Windows ([webong/ext#323](https://github.com/webong/ext/issues/323)). The local
+    driver runs on Windows through ledger's job objects;
+  - amending Ext's sandboxing ADR for workload's runs and this core
+    ([webong/ext#324](https://github.com/webong/ext/issues/324));
+  - whether plugin and ledger share one process lifecycle, since workload uses both
+    ([webong/ext#325](https://github.com/webong/ext/issues/325)).
 - Building needs Cargo and Ext's CMake builds or released libraries. CI builds the
   shared library, the program and the Go drivers for each platform.
 
@@ -167,7 +178,8 @@ them.
 1. Define `workload.driver/v1` and run the `oci` drivers as a Go guest beside the
    current Go manager, to test the guest model on existing code.
 2. Write the fixtures and make the Go implementation pass them.
-3. In Ext: add the Rust ledger binding and settle orphan adoption.
+3. In Ext: add the Rust bindings, make the static libraries embeddable and settle
+   orphan adoption (webong/ext#320, #321 and #322).
 4. Build the Rust core and its C interface against the fixtures, with the built-in
    local driver and the bundled Go drivers.
 5. Prove start, ready, lease renewal, host interruption, adoption and stop,
@@ -180,7 +192,8 @@ them.
 - **Adoption after the host restarts.** Ledger's supervisor either blocks on
   orphans (`mark`) or ends them (`terminate`); workload adopts them. Either ledger
   gains an `adopt` policy and a way for processes to outlive their host, or workload
-  keeps its own small supervisor program, rebuilt in Rust.
+  keeps its own small supervisor program, rebuilt in Rust
+  ([webong/ext#322](https://github.com/webong/ext/issues/322)).
 - **The standalone program's interface**: commands and JSON on standard input and
   output, a local socket, or HTTP.
 - **Versions**: how the C interface version, `workload.driver/v1` and release
