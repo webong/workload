@@ -22,6 +22,10 @@ type RunSpec struct {
 	Stdin []byte
 	// MaxOutputBytes bounds stdout and stderr each. Zero means 1 MiB.
 	MaxOutputBytes int
+	// InheritEnvironment gives the program the host's environment. By default
+	// a run gets only PATH, which is the chosen interpreter's directory followed
+	// by /usr/bin:/bin, plus Program.Environment.
+	InheritEnvironment bool
 	// StopTimeout is how long the program has to exit after TERM before KILL,
 	// and how long workload waits to confirm its process group is gone. Zero
 	// means five seconds.
@@ -47,6 +51,10 @@ type RunResult struct {
 // group gets TERM, then KILL after StopTimeout, and Run returns the result so
 // far with an error wrapping ctx.Err(). Run returns an error, never a result
 // alone, when it cannot confirm the process group is gone.
+//
+// The program sees only PATH and its own Environment unless
+// spec.InheritEnvironment is set, and its Entry must be a regular file inside
+// its WorkingDirectory.
 //
 // Runs need Linux or macOS. Resource limits are refused, as they are for the
 // local driver. Workload does not record, queue, retry or replay runs.
@@ -95,7 +103,7 @@ func (r *Runner) Run(ctx context.Context, spec RunSpec) (RunResult, error) {
 	stdout, stderr := &limitedBuffer{limit: limit}, &limitedBuffer{limit: limit}
 	command := exec.Command(launch.Executable, launch.Arguments...)
 	command.Dir = launch.WorkingDirectory
-	command.Env = append(os.Environ(), launch.Environment...)
+	command.Env = runEnvironment(spec.InheritEnvironment, launch.Executable, launch.Environment)
 	if spec.Stdin != nil {
 		command.Stdin = bytes.NewReader(spec.Stdin)
 	}

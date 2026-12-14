@@ -225,6 +225,21 @@ process group is killed when it exits. Runs need Linux or macOS, and resource
 limits are refused, as they are for the local driver. Running a program once in a
 container is not supported yet.
 
+Runs are meant for programs your app did not write, so by default they get little
+from the host:
+
+- **Environment.** The program sees `PATH` and its own `Program.Environment`, not
+  the host's environment. `PATH` is the chosen interpreter's directory followed by
+  `/usr/bin:/bin`, so an interpreter installed with nvm or Homebrew still finds its
+  own tools. Set `Environment: []string{"PATH=..."}` to replace it, or
+  `RunSpec.InheritEnvironment` to pass the host environment through. Program
+  entries always win.
+- **Entry.** `Entry` must be a relative path inside `WorkingDirectory`: no `..`,
+  no absolute paths, no hidden files or directories, no backslashes, and no
+  symlinks that lead outside. It must be a regular file. Workload passes the
+  resolved absolute path to the interpreter. The same check applies when the local
+  driver launches a `Runner`; in a container, `Entry` is a path inside the image.
+
 A `Runner` is also a `Definition`, so a `Manager` can keep a program running. Put
 a `Program` in the assignment's configuration. The local driver uses an interpreter
 installed on the host; container drivers use the interpreter's image, or

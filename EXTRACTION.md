@@ -47,6 +47,30 @@ original provisioning interfaces; it is not a drop-in replacement.
   shutdown can be confirmed from a durable receipt after a lost RPC reply.
 - Cleanup also discovers resources that were left behind by interrupted creation.
 
+## Run safety from Gateway's shell engine
+
+Two checks on one-shot runs come from Gateway's shell engine,
+`pkg/shell/runtime/runtime.go` at Gateway commit
+`2305522ca7c4fc5ec9d2a68d33d4069a5f311387`. They were rewritten, not copied:
+
+- **Minimal environment** (from `hookEnvironment`). `Runner.Run` gives a program
+  `PATH=/usr/bin:/bin` and its own `Environment` entries, not the host
+  environment; `RunSpec.InheritEnvironment` opts in to the host environment.
+  Unlike Gateway, the chosen interpreter's directory is put first on `PATH`, so
+  interpreters installed by nvm, Homebrew and similar tools find their own
+  helpers (`npm`, `#!/usr/bin/env node`). That directory is the one the caller
+  already accepted the interpreter from. Gateway's Windows/PowerShell variables
+  are not carried over, because runs need Linux or macOS. The `Manager` and the
+  local driver still add `Environment` to the host environment.
+- **Entry inside the working directory** (from `hookPath`). On the host, and for
+  `Runner` launches on the local driver, `Program.Entry` must be a relative path
+  that `fs.ValidPath` accepts, with no hidden segments or backslashes. Both the
+  working directory and the entry are resolved with `filepath.EvalSymlinks`; an
+  entry that resolves outside the working directory, or that is not a regular
+  file, is refused, and the launch names the resolved path. Gateway's executable
+  bit check is not carried over, because the entry is passed to an interpreter.
+  Container launches keep `Entry` as a path inside the image.
+
 ## Integration contract and validation limits
 
 Durable placement, exclusive worker ownership and cross-node fencing remain host
