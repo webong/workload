@@ -1,6 +1,6 @@
 # Build workload's core in Rust on Ext's libraries and ship it as a library
 
-Status: proposed on 2026-12-14.
+Status: proposed on 2026-12-14. Revised the same day: container drivers are adapters, not part of the release.
 
 ## Context
 
@@ -64,8 +64,10 @@ A release contains:
 - `libworkload` as a shared library (`.so`, `.dylib`, `.dll`) and a static library;
 - `workload.h`, `interface.json` and the licenses;
 - a standalone `workload` executable, built from the same core, for running beside
-  an application;
-- `drivers/`, with the bundled driver guests (section 5).
+  an application.
+
+Container drivers are not part of the release; they are adapters installed
+separately (section 5).
 
 Workload is not published as a Rust crate. Consumers need no Rust toolchain and no
 runtime dependency. Ext's libraries are linked in statically, with hidden symbols,
@@ -104,7 +106,7 @@ The core reaches them through a Rust binding to Ext's C headers. `pkg/ext-rust`
 today provides the plugin SDK and an engine crate; a ledger binding is to be added
 there ([webong/ext#320](https://github.com/webong/ext/issues/320)).
 
-### 5. Drivers are guests behind `workload.driver/v1`
+### 5. Drivers are adapters behind `workload.driver/v1`
 
 A driver carries out actions and reports what it observes; it never decides
 restarts or leases. The contract `workload.driver/v1`, over `ext.io.pc/v1`, has
@@ -115,12 +117,33 @@ these operations:
 - list the instances the driver owns, for adoption;
 - a stream of events.
 
-The local driver is built into the core. The Docker, Podman, Apple Container and
-Kubernetes drivers are Go guests, built from today's `oci` packages,
-`engine_driver.go` and `kubernetes_driver.go`. They ship in the release under
-`drivers/` and are optional: the core starts without them, and a placement whose
-driver is missing is reported as unsupported. Anyone can add a driver against the
-same contract. Hosts can configure where workload looks for drivers.
+**Workload owns the contract and a conformance kit. Adapters own the engines.**
+Docker, Podman, Apple Container, and Kubernetes if it fits the contract, are
+implemented by Ext adapters: guests that speak `ext.io.pc/v1`. One adapter can
+implement several host contracts, for example ctx's manager contract and
+`workload.driver/v1`, so what an engine needs is known in one place and every host
+that talks to that engine shares it. The adapters in xallet/vat for Docker, Podman
+and Apple Container are one provider of such drivers; workload names none as
+required and does not depend on any consumer.
+
+**Conformance kit.** Today's `oci/ocitest`, the `EngineDriver` tests that restart
+without duplicates, and the gVisor boundary checks (#19) become a kit that runs any
+driver through Ext's plugin host. Workload refuses a driver that has not passed it,
+or reports it as unverified.
+
+**Installing and trusting drivers.** Workload loads the driver adapters that are
+installed and trusts them through Ext's package trust. It ships none.
+
+**Versions.** An adapter declares the version of `workload.driver/v1` it
+implements, and workload checks it, as `oci` checks `workload.oci/v1` today.
+
+**Out of the box** the local driver is built into the core. A container or
+Kubernetes placement is unsupported until a driver adapter for it is installed.
+Documentation can name a recommended set of adapters.
+
+**The Go reference.** The Go `oci` packages, `engine_driver.go` and
+`kubernetes_driver.go` stay in this repository as the reference that adapters start
+from, until adapters pass the kit.
 
 Drivers are the only guests. The programs workload runs stay ordinary programs
 chosen by language and interpreter (ADR 0002); they are not written against
@@ -163,7 +186,7 @@ them.
     exporting their symbols ([webong/ext#321](https://github.com/webong/ext/issues/321));
   - adopting orphans in ledger's supervisor, below
     ([webong/ext#322](https://github.com/webong/ext/issues/322));
-  - Windows support in plugin's subprocess backend, before bundled drivers run on
+  - Windows support in plugin's subprocess backend, before driver adapters run on
     Windows ([webong/ext#323](https://github.com/webong/ext/issues/323)). The local
     driver runs on Windows through ledger's job objects;
   - amending Ext's sandboxing ADR for workload's runs and this core
@@ -171,24 +194,33 @@ them.
   - whether plugin and ledger share one process lifecycle, since workload uses both
     ([webong/ext#325](https://github.com/webong/ext/issues/325)).
 - Building needs Cargo and Ext's CMake builds or released libraries. CI builds the
-  shared library, the program and the Go drivers for each platform.
+  shared library and the program for each platform, and runs the conformance kit
+  against the Go reference driver.
+- Container support depends on driver adapters being installed. Workload itself
+  keeps working without them, with the local driver.
 
 ## Migration
 
-1. Define `workload.driver/v1` and run the `oci` drivers as a Go guest beside the
-   current Go manager, to test the guest model on existing code.
+1. Define `workload.driver/v1` and its conformance kit, and run the Go `oci` code
+   as a driver guest through Ext's plugin host against the kit, beside the current
+   Go manager.
 2. Write the fixtures and make the Go implementation pass them.
 3. In Ext: add the Rust bindings, make the static libraries embeddable and settle
    orphan adoption (webong/ext#320, #321 and #322).
 4. Build the Rust core and its C interface against the fixtures, with the built-in
-   local driver and the bundled Go drivers.
+   local driver and a driver adapter that passes the kit.
 5. Prove start, ready, lease renewal, host interruption, adoption and stop,
    including an uncertain stop that blocks a replacement, from the `workload`
    program and from two language hosts.
-6. Release the library, the program and the drivers; make the Go module a binding.
+6. Release the library and the program; make the Go module a binding. Driver
+   adapters are released by their own repositories once they pass the kit.
 
 ## Open questions
 
+- **Depending on Ext.** Workload earlier had no dependency on Ext, and its Go
+  module used only the standard library. This ADR reverses that: the core links
+  Ext's libraries, and drivers are Ext adapters. That reversal is still to be
+  decided, not settled by this ADR.
 - **Adoption after the host restarts.** Ledger's supervisor either blocks on
   orphans (`mark`) or ends them (`terminate`); workload adopts them. Either ledger
   gains an `adopt` policy and a way for processes to outlive their host, or workload
@@ -198,7 +230,5 @@ them.
   output, a local socket, or HTTP.
 - **Versions**: how the C interface version, `workload.driver/v1` and release
   versions relate.
-- **Trust of bundled drivers**: whether the release pins their digests, or Ext's
-  package trust admits them.
 - **The ledger store**: whether a host may share its own Ext store with workload,
   or workload keeps a private one.
