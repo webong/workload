@@ -39,6 +39,10 @@ tool provides.
   that limit, and its enforcement reason is `permission`. A Podman whose OCI runtime is a
   virtual machine (`krun`, `kata`) or gVisor reports a kernel boundary, as does Docker with
   such a runtime.
+- Under gVisor, the PID limit (`resources.pids`) also counts the sandbox's own host
+  threads. The ceiling holds, but the container can start fewer processes than the
+  limit: in CI, a limit of 64 left room for 17, and a limit of 16 stops the sandbox from
+  starting at all. Allow about 48 more than the processes the program needs.
 - Apple Container declares no named networks, `network: none`, volumes, devices, PID
   limits, no-new-privileges, stats or events. It allocates whole CPUs and memory in MiB,
   so other values, and memory below 200 MiB, are `unsupported`. Bind mounts must be
