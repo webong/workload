@@ -123,3 +123,103 @@ jobs:
           path: ${{ runner.temp }}/workload-integration-diagnostics
           if-no-files-found: ignore
           retention-days: 7
+
+  consumer:
+    # An outside application: a fresh module that depends on the latest released workload
+    # through the public module proxy and runs an assignment on a real engine.
+    name: Outside consumer on ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Run the consumer against the latest release
+        run: scripts/consumer-test.sh "${{ matrix.engine }}"
+
+  gvisor:
+    # gVisor as the engine's default runtime: the engines must report a kernel boundary
+    # and still pass conformance and the restart tests. Podman runs rootful here.
+    name: ${{ matrix.engine }} on gVisor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: stable
+          cache-dependency-path: go.mod
+
+      - name: Install gVisor
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --batch --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq runsc
+          runsc --version
+
+      - name: Make gVisor Docker's default runtime
+        if: matrix.engine == 'docker'
+        run: |
+          sudo runsc install
+          sudo jq '. + {"default-runtime": "runsc"}' /etc/docker/daemon.json | sudo tee /etc/docker/daemon.json.new
+          sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
+          sudo systemctl restart docker
+          test "$(docker info --format '{{.DefaultRuntime}}')" = runsc
+          docker run --rm busybox:1.36.1 dmesg | head -3
+
+      - name: Make gVisor rootful Podman's runtime
+        if: matrix.engine == 'podman'
+        run: |
+          sudo mkdir -p /etc/containers
+          printf '[engine]\nruntime = "runsc"\n\n[engine.runtimes]\nrunsc = ["%s"]\n' "$(command -v runsc)" | sudo tee /etc/containers/containers.conf
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexec sudo -n -E %s "$@"\n' "$(command -v podman)" > "$RUNNER_TEMP/bin/podman"
+          chmod +x "$RUNNER_TEMP/bin/podman"
+          echo "WORKLOAD_TEST_PODMAN_BINARY=$RUNNER_TEMP/bin/podman" >> "$GITHUB_ENV"
+          test "$("$RUNNER_TEMP/bin/podman" info --format '{{.Host.OCIRuntime.Name}}')" = runsc
+          "$RUNNER_TEMP/bin/podman" run --rm docker.io/library/busybox:1.36.1 dmesg | head -3
+
+      - name: Conformance on gVisor
+        env:
+          WORKLOAD_TEST_REQUIRE_DOCKER: '1'
+          WORKLOAD_TEST_REQUIRE_PODMAN: '1'
+          WORKLOAD_TEST_BOUNDARY: kernel
+        run: |
+          if [ "${{ matrix.engine }}" = docker ]; then
+            go test -race -count=1 -timeout=12m -v -run 'Docker' ./oci/docker/
+          else
+            go test -race -count=1 -timeout=12m -v -run 'Podman' ./oci/podman/
+          fi
+
+      - name: Restart assignments on gVisor
+        env:
+          WORKLOAD_TEST_REQUIRE_DOCKER: '1'
+          WORKLOAD_TEST_REQUIRE_PODMAN: '1'
+        run: go test -race -count=1 -timeout=10m -v -run "^TestEngine.*/${{ matrix.engine }}\$" ./integration/
+
+      - name: Outside consumer on gVisor
+        if: matrix.engine == 'docker'
+        run: scripts/consumer-test.sh docker

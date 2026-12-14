@@ -77,4 +77,5 @@ directory.
 The Apple Container engine passes the conformance and secret tests, and
 `workload.EngineDriver` passes the restart-without-duplicates tests in `integration/`,
 against container 1.2.0 on Apple silicon. CI cannot run it, so those tests run only on a
-Mac; CI runs them against Docker and Podman.
+Mac; CI runs them against Docker and Podman, both with their usual runtime and with gVisor
+(`runsc`) as the default runtime, where they must report a kernel boundary.

@@ -274,6 +274,7 @@ func TestPodmanConformance(t *testing.T) {
 		ExecOutput:    "hello\n",
 		Shell:         true,
 		Timeout:       3 * time.Minute,
+		Boundary:      os.Getenv("WORKLOAD_TEST_BOUNDARY"),
 	})
 }
 

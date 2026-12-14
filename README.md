@@ -244,8 +244,9 @@ go vet ./...
 ```
 
 CI runs builds, formatting checks, vet, and race tests on Linux and macOS with
-Go 1.25 and the latest stable Go version. It also tests against real Docker and
-Kubernetes environments.
+Go 1.25 and the latest stable Go version. It also tests against real Docker, Podman and
+Kubernetes environments, runs the Docker and Podman engines with gVisor as their
+runtime, and runs an outside consumer (below) against the latest release.
 
 Tests that need only a Docker daemon (the `oci/docker` tests and the restart tests in
 `integration/`) run whenever `docker` reaches a daemon and
@@ -254,6 +255,17 @@ In the same way, the `oci/podman` tests run when `podman info` answers
 (`WORKLOAD_TEST_PODMAN_BINARY`, `WORKLOAD_TEST_PODMAN_CONNECTION`; CI runs them on Linux),
 and the `oci/applecontainer` tests run when `container system status` reports the
 services running (`WORKLOAD_TEST_APPLE_CONTAINER_BINARY`; CI cannot run them).
+`WORKLOAD_TEST_REQUIRE_DOCKER` and `WORKLOAD_TEST_REQUIRE_PODMAN` turn those skips into
+failures, and `WORKLOAD_TEST_BOUNDARY` (`container` or `kernel`) makes the conformance
+suite check the boundary the engine reports.
+
+`scripts/consumer-test.sh docker|podman|apple-container` runs
+`integration/testdata/consumer` as an outside application: it copies the program into a
+fresh module outside this repository, depends on the latest workload release through the
+public module proxy (`WORKLOAD_CONSUMER_VERSION` picks another), and runs one assignment
+through `EngineDriver`. The assignment must serve on its endpoint, be relaunched after an
+outside kill without ever owning two containers, and leave nothing behind after a
+desired stop.
 
 To run the remaining integration tests locally, start Docker, then use:
 
